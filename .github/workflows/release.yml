@@ -1,0 +1,65 @@
+name: release
+
+# 打一个 v* 标签 → 自动出一条 GitHub Release（社区版，单个 zip）
+#
+# 布局提醒：仓库根下有 GE_IMG_TOOL_WPF_fluent/ 与 LPGS_Core/ 两个目录，
+# app 的 csproj 用 ..\LPGS_Core\LPGS.Core.csproj 引用核心 —— 所以 publish 必须
+# 指定 app 目录下的 csproj，不能直接写 GE_IMG_Tool.WPF.csproj。
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: 扫描服务端信息
+        shell: pwsh
+        run: ./GE_IMG_TOOL_WPF_fluent/scripts/check-no-secrets.ps1
+
+      # csproj 里已经写了 PublishSingleFile / SelfContained / RuntimeIdentifier=win-x64，
+      # 所以这里不用再重复参数。
+      - name: 发布单文件（自包含 win-x64）
+        run: dotnet publish GE_IMG_TOOL_WPF_fluent/GE_IMG_Tool.WPF.csproj -c Release -o out
+
+      # 这个 zip 就是"社区版"：离线全功能，不含补丁
+      - name: 打包
+        shell: pwsh
+        run: |
+          $tag = "$env:GITHUB_REF_NAME"
+          $name = "GE-IMG-Tool-community-$tag-win-x64.zip"
+          # 不把 *.pdb 打进公开 zip：它们含本地源码绝对路径，对普通用户也没用。
+          $payload = Get-ChildItem out\* -Exclude *.pdb
+          Compress-Archive -Path $payload -DestinationPath $name -Force
+          "$name" | Out-File -Encoding utf8 asset-name.txt
+          Get-FileHash $name -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash)  $name" } |
+            Out-File -Encoding utf8 SHA256SUMS.txt
+
+      - name: 创建 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            GE-IMG-Tool-community-*-win-x64.zip
+            SHA256SUMS.txt
+          body: |
+            社区版（全离线）：拟合、预览、Lua / 数据集导出可用。
+
+            设备注册、配额、GIA 生成、云设置同步、公告、AI 评论需要**云端补丁**：
+            把 `GE_IMG_Tool.Cloud.dll` 放到程序目录（或 `plugins\`），
+            或用程序首次启动向导里的「导入云端补丁」。
+
+            校验：见 `SHA256SUMS.txt`。
+          draft: false
+          prerelease: false

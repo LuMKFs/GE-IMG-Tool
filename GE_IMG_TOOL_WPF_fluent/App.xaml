@@ -1,0 +1,31 @@
+<Application x:Class="GE_IMG_Tool.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             StartupUri="Views/MainWindow.xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <!--
+              合并顺序有讲究：
+                0 号位是“主题令牌”（Tokens.Dark / Tokens.Light），App.ApplyThemeInternal
+                会在启动时把它替换成对应主题的那一份，高对比度时再追加 Tokens.HighContrast。
+                令牌必须排在最前，后面的模板才能用 {StaticResource} 引到其中的复用件。
+                1 号位是与主题无关的基础层（字体、全局 Control/TextBlock、复用件）。
+                2 号位起是各控件的 Fluent 模板，颜色全部走 DynamicResource，
+                所以换主题 / 换强调色时模板一行都不用改。
+              旧的 PCL 主题已移到 Themes/Legacy/ 仅作对照，不再参与合并。
+            -->
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/Fluent/Tokens.Dark.xaml"/>
+                <ResourceDictionary Source="Themes/Fluent/Fluent.Base.xaml"/>
+                <ResourceDictionary Source="Themes/Fluent/Fluent.Buttons.xaml"/>
+                <ResourceDictionary Source="Themes/Fluent/Fluent.TextBox.xaml"/>
+                <ResourceDictionary Source="Themes/Fluent/Fluent.ComboBox.xaml"/>
+                <ResourceDictionary Source="Themes/Fluent/Fluent.ScrollBar.xaml"/>
+                <ResourceDictionary Source="Themes/Fluent/Fluent.Selection.xaml"/>
+                <ResourceDictionary Source="Themes/Fluent/Fluent.Lists.xaml"/>
+                <ResourceDictionary Source="Themes/Fluent/Fluent.ProgressBar.xaml"/>
+                <ResourceDictionary Source="Themes/Fluent/Fluent.Cards.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

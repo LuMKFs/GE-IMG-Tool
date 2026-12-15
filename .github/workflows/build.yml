@@ -1,0 +1,34 @@
+name: build
+
+# 仓库根 = 同时包含 GE_IMG_TOOL_WPF_fluent / LPGS_Core / LPGS.Abstractions，
+# 因为 app 的 csproj 用 ..\LPGS_Core\LPGS.Core.csproj 引用核心。
+# 所以本文件必须放在【仓库根】的 .github/workflows/ 下，且命令要带 app 目录前缀。
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # 这条比编译更重要：仓库一旦混进服务端地址，删掉也还留在历史里
+      - name: 扫描服务端信息
+        shell: pwsh
+        run: ./GE_IMG_TOOL_WPF_fluent/scripts/check-no-secrets.ps1
+
+      - name: 构建 LPGS 核心
+        run: dotnet build LPGS_Core/LPGS.Core.csproj -c Release
+
+      - name: 构建（社区版 / 全离线）
+        run: dotnet build GE_IMG_TOOL_WPF_fluent/GE_IMG_Tool.WPF.csproj -c Release

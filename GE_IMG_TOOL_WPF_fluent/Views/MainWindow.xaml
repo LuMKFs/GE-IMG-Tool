@@ -1,0 +1,559 @@
+<Window x:Class="GE_IMG_Tool.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:GE_IMG_Tool.ViewModels"
+        xmlns:views="clr-namespace:GE_IMG_Tool.Views"
+        xmlns:ctrl="clr-namespace:GE_IMG_Tool.Controls"
+        xmlns:conv="clr-namespace:GE_IMG_Tool.Converters"
+        Title="GE-IMG Tool"
+        Width="1100" Height="780"
+        MinWidth="900" MinHeight="650"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Window.Resources>
+        <conv:BoolToVisibilityConverter x:Key="Bool2Vis"/>
+        <conv:BoolToVisibilityConverter x:Key="Bool2VisInv" Invert="True"/>
+        <conv:InverseBoolConverter x:Key="InvBool"/>
+
+        <!-- ViewModel → View 映射 -->
+        <DataTemplate DataType="{x:Type vm:Step1ViewModel}">
+            <views:Step1View/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:Step2ViewModel}">
+            <views:Step2View/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:Step3ViewModel}">
+            <views:Step3View/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:Step4ViewModel}">
+            <views:Step4View/>
+        </DataTemplate>
+
+        <!-- ==================== AI 命令流的两种呈现 ====================
+             运行时按环境变量 GEIMG_AI_OVERLAY 切换：
+               scan     —— 单行流：动词 + 行尾耗时（最干净）
+               timeline —— 步骤时间线：导线 + 节点 + 两行（动词 / 结果）
+             原始命令放 ToolTip，界面默认不显示语法。 -->
+
+        <DataTemplate x:Key="AiItemScan">
+            <Grid Margin="0,0,0,5" ToolTip="{Binding RawTooltip}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Ellipse x:Name="Dot" Grid.Column="0" Width="4" Height="4"
+                         Margin="0,0,9,0" VerticalAlignment="Center"
+                         Fill="{DynamicResource TextSecondaryBrush}" Opacity="0.55"/>
+
+                <TextBlock x:Name="Verb" Grid.Column="1" Text="{Binding Verb}" FontSize="12"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                <TextBlock Grid.Column="2" Text="{Binding Meta}" FontSize="11"
+                           Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.7"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsError}" Value="True">
+                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource ErrorBrush}"/>
+                    <Setter TargetName="Dot" Property="Opacity" Value="1"/>
+                    <Setter TargetName="Verb" Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <DataTemplate x:Key="AiItemTimeline">
+            <Grid ToolTip="{Binding RawTooltip}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="18"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- 导线：一直画到底，靠最上面一条把整列串起来 -->
+                <Border Grid.Column="0" Width="1" HorizontalAlignment="Center"
+                        Background="{DynamicResource BorderBrush}"/>
+
+                <!-- 节点：已发生的步骤是淡化实心；进行中=强调色；失败=红。
+                     之前用"空心描边"，在深色蒙层上几乎看不见，时间线就断了。 -->
+                <Ellipse x:Name="Node" Grid.Column="0" Width="7" Height="7"
+                         VerticalAlignment="Top" Margin="0,6,0,0"
+                         Fill="{DynamicResource TextSecondaryBrush}" Opacity="0.55"/>
+
+                <StackPanel Grid.Column="1" Margin="7,0,0,10">
+                    <TextBlock x:Name="Verb" Text="{Binding Verb}" FontSize="13" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock x:Name="Detail" Text="{Binding Detail}" FontSize="12"
+                               Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </StackPanel>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Ev}" Value="progress">
+                    <Setter TargetName="Node" Property="Fill" Value="{DynamicResource AccentBrush}"/>
+                    <Setter TargetName="Node" Property="Opacity" Value="1"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsError}" Value="True">
+                    <Setter TargetName="Node" Property="Fill" Value="{DynamicResource ErrorBrush}"/>
+                    <Setter TargetName="Node" Property="Opacity" Value="1"/>
+                    <Setter TargetName="Verb" Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <!-- 宽度按步骤在 ViewModel 里算：导出页是 52:48（要分两栏），其余 35:65 -->
+            <ColumnDefinition Width="{Binding StepPanelWidth}"/>
+            <ColumnDefinition Width="{Binding PreviewPanelWidth}"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- ============ 左侧：步骤面板 ============ -->
+        <Grid Grid.Column="0" Background="{DynamicResource SurfaceBrush}">
+            <!-- ↓ 这些内容在 AI 操作时会被整体模糊。
+                 行定义必须一起包进来——留在外面的话子元素的 Grid.Row 就失去意义，
+                 五行会全塌进第 0 行（自测时踩过）。 -->
+            <Grid x:Name="LeftPanelContent">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>  <!-- 标题区 -->
+                    <RowDefinition Height="Auto"/>  <!-- 副标题 -->
+                    <RowDefinition Height="Auto"/>  <!-- 状态 -->
+                    <RowDefinition Height="*"/>     <!-- 内容区 -->
+                    <RowDefinition Height="Auto"/>  <!-- 导航按钮 -->
+                </Grid.RowDefinitions>
+
+                <!-- 标题 + 设置按钮 -->
+                <Grid Grid.Row="0" Margin="20,23,20,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}"
+                                   FontSize="20" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding VersionText}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Bottom"
+                                   Margin="6,0,0,2"/>
+                    </StackPanel>
+                    <Button Grid.Column="1"
+                            Style="{StaticResource PclTextButton}"
+                            Content="新功能"
+                            Click="OnOpenWhatNew"
+                            Padding="12,6" Margin="0,0,6,0"/>
+                    <Button Grid.Column="2"
+                            Style="{StaticResource PclTonalButton}"
+                            Content="设置"
+                            Command="{Binding OpenSettingsCommand}"
+                            Padding="14,6"/>
+                </Grid>
+
+                <!-- 副标题 -->
+                <TextBlock Grid.Row="1"
+                           Text="{Binding Subtitle}"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           Margin="20,0,20,4"/>
+
+                <!-- 状态栏 -->
+                <TextBlock Grid.Row="2"
+                           Text="{Binding StatusText}"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           Margin="20,0,20,8"
+                           TextWrapping="Wrap"/>
+
+                <!-- 步骤内容区 -->
+                <!-- ↓ 内容区与导航按钮：AI 操作时整体模糊（顶部标题/状态保持清晰） -->
+                <Grid x:Name="LeftPanelLower" Grid.Row="3" Grid.RowSpan="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Border Grid.Row="0" Background="{DynamicResource SurfaceBrush}" Margin="20,0,20,0">
+                        <ContentControl Content="{Binding CurrentStepVM}"/>
+                    </Border>
+
+                    <!-- 底部导航按钮 -->
+                    <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderLightBrush}"
+                            BorderThickness="0,1,0,0"
+                            Padding="20,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0"
+                                    Style="{StaticResource PclOutlinedButton}"
+                                    Content="← 上一步"
+                                    Command="{Binding GoBackCommand}"
+                                    IsEnabled="{Binding CanGoBack}"
+                                    HorizontalAlignment="Left"
+                                    Padding="20,8"/>
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource PclFilledButton}"
+                                    Content="{Binding NextButtonText}"
+                                    Command="{Binding GoNextCommand}"
+                                    IsEnabled="{Binding CanGoNext}"
+                                    Padding="20,8"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+            <Grid x:Name="AiOverlay" Grid.Row="3" Grid.RowSpan="2"
+                  Visibility="Collapsed" Panel.ZIndex="10">
+                <Border x:Name="AiOverlayTint">
+                    <Grid Margin="14,4,14,12">
+                        <!-- 上下各一条弹性空白把主内容垂直居中；底部栏钉在最下面。
+                             之前用星号行分配高度会让机器人那一行过高、上方空出一大块。 -->
+                        <!-- 机器人 + 标题 + 光条 + 小字算**一整组**，上下两条等重的弹性空白
+                             夹住它 → 这组就在面板里垂直居中；终端与底部栏在它下面。 -->
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>      <!-- 上弹性空白 -->
+                            <RowDefinition Height="Auto"/>   <!-- ★ 整组：机器人 + 标题 + 光条 + 小字 -->
+                            <RowDefinition Height="*"/>      <!-- 下弹性空白（与上等重 → 整组居中） -->
+                            <RowDefinition Height="Auto"/>   <!-- 终端标题 -->
+                            <RowDefinition Height="145"/>    <!-- 终端输出（收紧） -->
+                            <RowDefinition Height="Auto"/>   <!-- 来源 + 接管 -->
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="1" HorizontalAlignment="Center">
+                            <Grid x:Name="AiRobotHost" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                <!-- ③ 机器人：矢量绘制，跟随强调色 -->
+                                <Viewbox Width="88" Height="88" HorizontalAlignment="Center"
+                                         VerticalAlignment="Center">
+                                    <Canvas Width="100" Height="100">
+                                        <Path Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="5"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              Data="M50,14 L50,22"/>
+                                        <Ellipse Canvas.Left="44" Canvas.Top="4" Width="12" Height="12"
+                                                 Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="4.5"/>
+                                        <Rectangle Canvas.Left="16" Canvas.Top="26" Width="68" Height="48"
+                                                   RadiusX="13" RadiusY="13"
+                                                   Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="5"
+                                                   StrokeLineJoin="Round"/>
+                                        <Ellipse Canvas.Left="33" Canvas.Top="43" Width="11" Height="11"
+                                                 Fill="{DynamicResource TextSecondaryBrush}"/>
+                                        <Ellipse Canvas.Left="56" Canvas.Top="43" Width="11" Height="11"
+                                                 Fill="{DynamicResource TextSecondaryBrush}"/>
+                                        <Rectangle Canvas.Left="7" Canvas.Top="40" Width="7" Height="19"
+                                                   RadiusX="3.5" RadiusY="3.5"
+                                                   Fill="{DynamicResource TextSecondaryBrush}"/>
+                                        <Rectangle Canvas.Left="86" Canvas.Top="40" Width="7" Height="19"
+                                                   RadiusX="3.5" RadiusY="3.5"
+                                                   Fill="{DynamicResource TextSecondaryBrush}"/>
+                                        <Rectangle Canvas.Left="32" Canvas.Top="80" Width="36" Height="14"
+                                                   RadiusX="6" RadiusY="6"
+                                                   Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="5"
+                                                   StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                </Viewbox>
+                            </Grid>
+
+                            <!-- 标题：正常字族 + 单色，不用渐变、不用展示字体。
+                                 渐变与华文琥珀是"页游 loading 页"的语言，放在工具里显旧。 -->
+                            <TextBlock x:Name="AiTitle" Text="AI 正在操作"
+                                       FontSize="15" FontWeight="Medium"
+                                       HorizontalAlignment="Center" Margin="0,10,0,0"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <!-- 扫描游标：2px 轨 + 28% 实心块。
+                                 没有 BlurEffect、没有渐变 —— 之前那圈柔光在 125%/150% 下会被父容器
+                                 硬裁成一条"污渍边"，这正是"发脏"的根源。 -->
+                            <Grid x:Name="AiBarHost" Height="10" Width="300" HorizontalAlignment="Center"
+                                  Margin="0,10,0,2" IsHitTestVisible="False">
+                                <Border Height="2" CornerRadius="1" VerticalAlignment="Center"
+                                        Background="{DynamicResource ControlFillBrush}"/>
+                                <Border x:Name="AiBarCursor" Width="84" Height="2" CornerRadius="1"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        Background="{DynamicResource AccentBrush}"
+                                        RenderTransformOrigin="0,0.5">
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="AiBarCursorShift"/>
+                                    </Border.RenderTransform>
+                                </Border>
+                            </Grid>
+
+                            <TextBlock x:Name="AiOverlayNote" FontSize="12" Margin="6,8,6,0"
+                                       TextAlignment="Center" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="3">
+                            <!-- 拟合进度：AI 正在跑到第几个图元。默认折叠，只在真有进度时出现 -->
+                            <StackPanel x:Name="AiProgressPanel" Visibility="Collapsed" Margin="2,8,2,2">
+                                <TextBlock x:Name="AiProgressText" FontSize="12"
+                                           Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
+                                <ProgressBar x:Name="AiProgressBar" Height="5" Maximum="100" Value="0" Foreground="{DynamicResource AccentBrush}"/>
+                            </StackPanel>
+                            <TextBlock Text="执行记录（新的在上）" FontSize="12"
+                                       Margin="2,8,0,5"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+
+                        <ItemsControl Grid.Row="4" x:Name="AiCommandList"
+                                      VerticalAlignment="Top" ClipToBounds="True"
+                                      ItemTemplate="{StaticResource AiItemScan}">
+                            <ItemsControl.OpacityMask>
+                                <!-- 顶部不透明、底部全透明：命令往下"渐变到消失" -->
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#FFFFFFFF" Offset="0"/>
+                                    <GradientStop Color="#B3FFFFFF" Offset="0.55"/>
+                                    <GradientStop Color="#26FFFFFF" Offset="0.85"/>
+                                    <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </ItemsControl.OpacityMask>
+                        </ItemsControl>
+
+                        <Grid Grid.Row="5" Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="AiOverlaySource" Grid.Column="0" FontSize="11"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <Button Grid.Column="1" x:Name="AiTakeOverButton"
+                                    Content="停止 AI / 接管" Padding="10,6"
+                                    Style="{StaticResource PclOutlinedButton}"
+                                    Click="OnAiTakeOver"/>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ============ 右侧：预览面板 ============ -->
+        <Grid Grid.Column="1" Background="{DynamicResource BackgroundBrush}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>  <!-- 工具栏 -->
+                <RowDefinition Height="*"/>     <!-- 画布 -->
+                <RowDefinition Height="Auto"/>  <!-- 状态栏 -->
+            </Grid.RowDefinitions>
+
+            <!-- 预览工具栏 -->
+            <Border Grid.Row="0" Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderLightBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="8,6">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="预览"
+                               FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               VerticalAlignment="Center"
+                               Margin="6,0,12,0"/>
+
+                    <!-- 预览模式切换 -->
+                    <Button x:Name="BtnShowSource"
+                            Style="{StaticResource PclTextButton}"
+                            Content="原图" Padding="10,4" Margin="0,0,2,0"
+                            Click="OnShowSource"/>
+                    <Button x:Name="BtnShowResult"
+                            Style="{StaticResource PclTonalButton}"
+                            Content="结果" Padding="10,4" Margin="0,0,2,0"
+                            Click="OnShowResult"/>
+                    <Button x:Name="BtnShowOverlay"
+                            Style="{StaticResource PclTextButton}"
+                            Content="叠加" Padding="10,4" Margin="0,0,8,0"
+                            Click="OnShowOverlay"/>
+
+                    <Border Width="1" Background="{DynamicResource BorderLightBrush}"
+                            Margin="4,2" VerticalAlignment="Stretch"/>
+
+                    <!-- 缩放控件 -->
+                    <Button Style="{StaticResource PclTextButton}"
+                            Content="放大" Padding="8,4" Margin="4,0,2,0"
+                            Click="OnZoomIn"/>
+                    <Button Style="{StaticResource PclTextButton}"
+                            Content="缩小" Padding="8,4" Margin="0,0,2,0"
+                            Click="OnZoomOut"/>
+                    <Button Style="{StaticResource PclTextButton}"
+                            Content="适配" Padding="8,4" Margin="0,0,2,0"
+                            Click="OnFitWindow"/>
+                    <Button Style="{StaticResource PclTextButton}"
+                            Content="1:1" Padding="8,4" Margin="0,0,2,0"
+                            Click="OnResetView"/>
+
+                    <Border Width="1" Background="{DynamicResource BorderLightBrush}"
+                            Margin="4,2" VerticalAlignment="Stretch"/>
+
+                    <!-- 背景参考图 -->
+                    <Button Style="{StaticResource PclTextButton}"
+                            Content="背景" Padding="8,4" Margin="0,0,2,0"
+                            Click="OnBackgroundClick"/>
+                    <Button Style="{StaticResource PclTextButton}"
+                            Content="显隐" Padding="8,4" Margin="0,0,8,0"
+                            Click="OnToggleBackground"
+                            x:Name="BtnToggleBg"/>
+
+                    <Border Width="1" Background="{DynamicResource BorderLightBrush}"
+                            Margin="4,2" VerticalAlignment="Stretch"/>
+
+                    <TextBlock x:Name="ZoomLabel"
+                               Text="缩放: 100%"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               VerticalAlignment="Center"
+                               Margin="8,0,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 预览画布 -->
+            <Border Grid.Row="1" Background="{DynamicResource CanvasBackgroundBrush}">
+                <Grid>
+                    <ctrl:PreviewCanvas x:Name="Preview"
+                                        Engine="{Binding State.Engine}"
+                                        SourceImage="{Binding State.SourceImage}"
+                                        ResultImage="{Binding State.ResultImage, Mode=OneWay}"
+                                        RoiSelected="OnRoiSelected"
+                                        ZoomChanged="OnZoomChanged"/>
+                    <!-- 空状态提示 -->
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                                x:Name="EmptyHint">
+                        <TextBlock Text="预览区域"
+                                   FontSize="20" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   HorizontalAlignment="Center"/>
+                        <TextBlock Text="请先添加图片以开始拟合"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,6,0,0"/>
+                    </StackPanel>
+                    <!-- LPGS Logo（右下角，点击跳转文档） -->
+                    <Border VerticalAlignment="Bottom"
+                            HorizontalAlignment="Right"
+                            Margin="0,0,8,8"
+                            Background="{DynamicResource OverlayScrimBrush}"
+                            CornerRadius="4"
+                            Padding="4"
+                            Cursor="Hand"
+                            MouseLeftButtonDown="OnLpgsLogoClick"
+                            ToolTip="访问 LPGS 文档">
+                        <Image Source="pack://application:,,,/res/lpgs_logo.png"
+                               Width="96" Stretch="Uniform"/>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- 状态栏 -->
+            <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderLightBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="12,4">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                        <TextBlock x:Name="CanvasStatus"
+                                   Text="右键拖动平移 | 滚轮缩放 | 双击适配窗口"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <!-- AI 工作的实时读数：与左侧覆盖层同一份数据源，
+                         但这里紧贴画面，看拟合进度时不用把视线移开 -->
+                    <StackPanel x:Name="AiRightPanel" Grid.Column="1" Orientation="Horizontal"
+                                VerticalAlignment="Center" Visibility="Collapsed">
+                        <Border x:Name="AiRightRoiChip" Visibility="Collapsed"
+                                Background="{DynamicResource AccentChipFillBrush}" BorderBrush="{DynamicResource AccentChipBorderBrush}" BorderThickness="1"
+                                CornerRadius="3" Padding="6,1" Margin="0,0,8,0">
+                            <TextBlock x:Name="AiRightRoiText" FontSize="12"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       VerticalAlignment="Center"/>
+                        </Border>
+
+                        <TextBlock x:Name="AiRightPhaseText" FontSize="12"
+                                   Foreground="{DynamicResource AccentBrush}"
+                                   VerticalAlignment="Center" Margin="0,0,6,0"/>
+
+                        <ProgressBar x:Name="AiRightBar" Width="110" Height="4"
+                                     Maximum="100" Value="0" VerticalAlignment="Center"/>
+
+                        <TextBlock x:Name="AiRightCountText" FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center" Margin="6,0,0,0"/>
+
+                        <Border x:Name="AiRightDot" Width="6" Height="6" CornerRadius="3"
+                                Background="{DynamicResource AccentBrush}"
+                                VerticalAlignment="Center" Margin="8,0,0,0"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Toast 通知容器（跨两列，置顶） -->
+        <StackPanel x:Name="ToastContainer"
+                    Grid.ColumnSpan="2"
+                    VerticalAlignment="Top"
+                    HorizontalAlignment="Right"
+                    Margin="0,50,20,0"
+                    IsHitTestVisible="False"
+                    Panel.ZIndex="9999"/>
+
+        <!-- EVT 水印（右下角顶层）。AI 操作时右侧会显示实时读数，两者会撞在一起，
+             所以由 ApplyAiRightPanel 在水印可见期间把它收起来。 -->
+        <StackPanel x:Name="EvtWatermarkHost" Grid.ColumnSpan="2"
+                    VerticalAlignment="Bottom"
+                    HorizontalAlignment="Right"
+                    Margin="0,0,12,8"
+                    IsHitTestVisible="False"
+                    Opacity="0.45">
+            <TextBlock x:Name="EvtWatermark"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       TextAlignment="Right"/>
+        </StackPanel>
+
+        <!-- 设置页面覆盖层 -->
+        <Grid Grid.ColumnSpan="2"
+              Visibility="{Binding IsSettingsPage, Converter={StaticResource Bool2Vis}}">
+            <Grid.Background>
+                <SolidColorBrush Color="{DynamicResource BackgroundColor}"/>
+            </Grid.Background>
+
+            <!-- 顶栏 -->
+            <Grid Height="48" VerticalAlignment="Top">
+                <Grid.Background>
+                    <SolidColorBrush Color="{DynamicResource SurfaceColor}"/>
+                </Grid.Background>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBlock Text="设置" FontSize="20" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Style="{StaticResource PclOutlinedButton}"
+                        Content="← 返回"
+                        Command="{Binding CloseSettingsCommand}"
+                        Height="32"
+                        VerticalAlignment="Center"
+                        Padding="16,0" Margin="0,0,16,0"/>
+            </Grid>
+
+            <!-- 设置内容 -->
+            <ContentControl Margin="0,48,0,0">
+                <views:SettingsDialog x:Name="SettingsView" DataContext="{Binding SettingsVM}"/>
+            </ContentControl>
+        </Grid>
+    </Grid>
+</Window>

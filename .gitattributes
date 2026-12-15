@@ -1,0 +1,18 @@
+# 行尾统一：仓库内存 LF，检出时按平台（Windows 上为 CRLF）
+* text=auto
+
+# 明确标记二进制，避免被当作文本处理
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.ico  binary
+*.gif  binary
+
+# 文本类型
+*.cs     text
+*.xaml   text
+*.csproj text
+*.md     text
+*.html   text
+*.resx   text
+*.json   text

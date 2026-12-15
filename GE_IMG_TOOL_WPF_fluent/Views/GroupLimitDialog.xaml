@@ -1,0 +1,46 @@
+<Window x:Class="GE_IMG_Tool.Views.GroupLimitDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="数量过多警告"
+        Width="440" Height="250"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BackgroundBrush}"
+        ShowInTaskbar="False">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="24">
+            <Border Width="46" Height="46" CornerRadius="23"
+                    Background="{DynamicResource ErrorFillBrush}" HorizontalAlignment="Left"
+                    Margin="0,0,0,14">
+                <TextBlock Text="!"
+                           FontSize="24" FontWeight="SemiBold" Foreground="White"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Text="组内对象数量过多"
+                       FontSize="20" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       Margin="0,0,0,10"/>
+            <TextBlock Text="单个组内图形数量过多可能导致存档损坏，请不要设置超过 500。"
+                       FontSize="13"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderLightBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <Button Style="{StaticResource PclFilledButton}"
+                    Content="我知道了"
+                    Click="OnConfirm"
+                    Padding="20,8"
+                    HorizontalAlignment="Right"
+                    IsDefault="True"/>
+        </Border>
+    </Grid>
+</Window>

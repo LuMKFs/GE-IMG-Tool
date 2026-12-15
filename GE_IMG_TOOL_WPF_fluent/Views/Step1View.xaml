@@ -1,0 +1,118 @@
+<UserControl x:Class="GE_IMG_Tool.Views.Step1View"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:GE_IMG_Tool.Converters"
+             Background="Transparent">
+    <UserControl.Resources>
+        <conv:EnumToBoolConverter x:Key="Enum2Bool"/>
+        <BooleanToVisibilityConverter x:Key="Bool2Vis"/>
+    </UserControl.Resources>
+
+    <StackPanel Margin="0,0,0,8">
+
+        <!-- 项目名称卡片 -->
+        <Border Style="{StaticResource PclTitleCard}" Margin="0,0,0,8">
+            <StackPanel>
+                <TextBlock Style="{StaticResource PclCardTitle}" Text=" 项目名称"/>
+                <TextBox Text="{Binding ProjectName, UpdateSourceTrigger=PropertyChanged}"
+                         Margin="6,0,6,4"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 对象类型卡片
+             离线版里"界面控件组 / 素材组"只影响 GIA 输出（Level=21 / Level=61），
+             而那一步在服务端，所以离线时整块置灰+轻微模糊，并在下面给一个跳转入口。
+             刻意不删：保留可见性，用户才知道"装了补丁能得到什么"。 -->
+        <Border Style="{StaticResource PclTitleCard}">
+            <StackPanel>
+                <TextBlock Style="{StaticResource PclCardTitle}" Text=" 对象类型"/>
+
+                <StackPanel>
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Style.Triggers>
+                                <DataTrigger Value="True"
+                                             Binding="{Binding DataContext.IsOfflineMode,
+                                                       RelativeSource={RelativeSource AncestorType=Window}}">
+                                    <Setter Property="IsEnabled" Value="False"/>
+                                    <Setter Property="Opacity" Value="0.45"/>
+                                    <Setter Property="Effect">
+                                        <Setter.Value>
+                                            <BlurEffect Radius="2.5"/>
+                                        </Setter.Value>
+                                    </Setter>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+
+                    <!-- UI 控件组 -->
+                    <RadioButton Margin="6,4,6,2"
+                                 GroupName="ProjectType"
+                                 Content="界面控件组 (UI Control Group)"
+                                 IsChecked="{Binding ProjectType, Converter={StaticResource Enum2Bool}, ConverterParameter=UiControl}"/>
+                    <Border Background="{DynamicResource AccentBrush}"
+                            CornerRadius="3"
+                            Margin="22,2,6,6"
+                            Padding="8,3">
+                        <TextBlock Text="{Binding UiControlDescription}"
+                                   FontSize="12"
+                                   Foreground="White"
+                                   TextWrapping="Wrap"/>
+                    </Border>
+
+                    <!-- 素材组 -->
+                    <RadioButton Margin="6,0,6,2"
+                                 GroupName="ProjectType"
+                                 Content="素材组 (Asset Group)"
+                                 IsChecked="{Binding ProjectType, Converter={StaticResource Enum2Bool}, ConverterParameter=AssetGroup}"/>
+                    <Border Background="{DynamicResource InputBackgroundBrush}"
+                            CornerRadius="3"
+                            Margin="22,2,6,6"
+                            Padding="8,3">
+                        <TextBlock Text="{Binding AssetGroupDescription}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"/>
+                    </Border>
+                </StackPanel>
+
+                <!-- 离线提示：只在没有云端补丁时出现 -->
+                <Border Margin="6,4,6,2"
+                        Padding="10,8"
+                        CornerRadius="6"
+                        Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderLightBrush}"
+                        BorderThickness="1"
+                        Visibility="{Binding DataContext.IsOfflineMode,
+                                             RelativeSource={RelativeSource AncestorType=Window},
+                                             Converter={StaticResource Bool2Vis}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="ⓘ" FontSize="13" Margin="0,0,7,0"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource WarningBrush}"/>
+                            <TextBlock Text="当前离线模式：导出 .gia 需要载入联网补丁。"
+                                       FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+
+                        <Button Grid.Column="1"
+                                Style="{StaticResource PclTextButton}"
+                                Content="去设置"
+                                Padding="10,4"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="OnGoCloudSettings"
+                                ToolTip="打开「设置 → 云端」，导入或下载云端补丁"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

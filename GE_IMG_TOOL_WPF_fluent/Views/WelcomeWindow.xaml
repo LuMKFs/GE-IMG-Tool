@@ -1,0 +1,336 @@
+<Window x:Class="GE_IMG_Tool.Views.WelcomeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="欢迎使用 GE-IMG Tool"
+        Width="660" Height="452"
+        SizeToContent="Manual"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="True"
+        Background="{DynamicResource BackgroundBrush}">
+
+    <!--
+      首次使用向导，两级，**两级共用同一套栅格**：
+        头部（固定高）/ 两张卡片（平分剩余高度）/ 底部信息区（固定高）
+      所以切换时窗口不跳高度，卡片大小也不变；二级只是把卡片内容换成"两种安装方式"。
+
+        · 一级：使用云端补丁  /  以离线模式运行
+        · 二级：导入本地补丁  /  下载官方补丁（下面那条固定区显示进度、错误、重试）
+    -->
+
+    <Window.Resources>
+        <!-- 可选卡片：整块是一个按钮，悬停描边转强调色；禁用时整体变淡 -->
+        <Style x:Key="ChoiceCard" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Card"
+                                CornerRadius="8"
+                                Background="{DynamicResource CardBackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderLightBrush}"
+                                BorderThickness="1"
+                                Padding="18,16"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource SurfaceHighBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Card" Property="Opacity" Value="0.45"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CardBullet" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="LineHeight" Value="19"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+
+        <!-- ==================== 一级：选择方式 ==================== -->
+        <Grid x:Name="StepChoose" Margin="24,16,24,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="78"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="72"/>
+            </Grid.RowDefinitions>
+
+            <!-- 头部 -->
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Image Grid.Column="0" Source="pack://application:,,,/res/GEIMG LOGO.png"
+                       Width="44" Height="44" VerticalAlignment="Top" Margin="0,0,14,0"/>
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="欢迎使用 GE-IMG Tool" FontSize="20" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Text="第一次运行，选一个开始方式。之后可以在「设置 → 云端」里随时改。"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- 两张卡片 -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- 云端补丁 -->
+                <Button Grid.Column="0" Style="{StaticResource ChoiceCard}" Click="OnChooseCloud"
+                        AutomationProperties.Name="使用云端补丁"
+                        ToolTip="用补丁解锁 .gia 生成、设备注册、云设置、公告、AI 评论">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0">
+                            <Path Data="M6,17 A3.6,3.6 0 0 1 6.4,9.9 A5.6,5.6 0 0 1 17.3,9 A4.1,4.1 0 0 1 17.4,17 Z"
+                                  Stroke="{DynamicResource AccentLightBrush}" StrokeThickness="1.6"
+                                  StrokeLineJoin="Round" HorizontalAlignment="Left"/>
+                            <TextBlock Text="使用云端补丁" FontSize="15" FontWeight="SemiBold"
+                                       Margin="0,12,0,2"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="解锁完整功能" FontSize="12" Margin="0,0,0,8"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1">
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 生成 .gia 文件"/>
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 设备注册 / 配额 / 授权"/>
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 云端设置同步、公告"/>
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· AI 评论与知识库"/>
+                        </StackPanel>
+
+                        <TextBlock Grid.Row="2" Text="需要补丁文件  →" FontSize="12" Margin="0,12,0,0"
+                                   Foreground="{DynamicResource AccentLightBrush}"/>
+                    </Grid>
+                </Button>
+
+                <!-- 离线 -->
+                <Button Grid.Column="2" Style="{StaticResource ChoiceCard}" Click="OnChooseOffline"
+                        AutomationProperties.Name="以离线模式运行"
+                        ToolTip="现在就能用：拟合、预览、Lua / 数据集导出">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0">
+                            <Grid HorizontalAlignment="Left" Width="18" Height="18">
+                                <Ellipse Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.6"
+                                         Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Line X1="2" Y1="16" X2="16" Y2="2"
+                                      Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.6"/>
+                            </Grid>
+                            <TextBlock Text="以离线模式运行" FontSize="15" FontWeight="SemiBold"
+                                       Margin="0,12,0,2"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="现在就能用，不需要任何文件" FontSize="12" Margin="0,0,0,8"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1">
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 图像拟合与误差评估"/>
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 预览画布 / 叠加对照"/>
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· Lua 脚本 / 数据集导出"/>
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 完整命令台"/>
+                        </StackPanel>
+
+                        <TextBlock Grid.Row="2" Text="立即开始  →" FontSize="12" Margin="0,12,0,0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    </Grid>
+                </Button>
+            </Grid>
+
+            <TextBlock Grid.Row="2" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Text="两者用的是同一个程序；补丁只是把联网能力接回来，不会上传任何本机数据。"/>
+        </Grid>
+
+        <!-- ==================== 二级：安装补丁 ==================== -->
+        <Grid x:Name="StepCloud" Margin="24,16,24,16" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="78"/>
+                <RowDefinition Height="*"/>
+                <!-- 最小 72：空闲时与一级对齐；出现进度/错误时只从卡片区匀高度，窗口本身不变 -->
+                <RowDefinition Height="Auto" MinHeight="72"/>
+            </Grid.RowDefinitions>
+
+            <!-- 头部：返回靠左上，离线出口靠右上 -->
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Button Grid.Column="0" Style="{StaticResource PclTextButton}" Content="←"
+                        Padding="8,4" Margin="0,0,10,0" VerticalAlignment="Top"
+                        Click="OnBackToChoose" ToolTip="回到上一步"/>
+
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="安装云端补丁" FontSize="20" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Text="补丁是一个 GE_IMG_Tool.Cloud.dll，装上立刻生效、不用重启。"/>
+                </StackPanel>
+
+                <Button x:Name="OfflineButton" Grid.Column="2" Style="{StaticResource PclTextButton}"
+                        Content="仍然以离线模式运行" Padding="10,4" VerticalAlignment="Top"
+                        Click="OnChooseOffline"/>
+            </Grid>
+
+            <!-- 两张卡片：两种安装方式 -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- 导入本地补丁 -->
+                <Button x:Name="ImportCard" Grid.Column="0" Style="{StaticResource ChoiceCard}"
+                        Click="OnImportClick"
+                        AutomationProperties.Name="导入本地补丁"
+                        ToolTip="选择一个已经在电脑上的补丁文件">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0">
+                            <!-- 文件 + 向下箭头 -->
+                            <Grid HorizontalAlignment="Left" Width="18" Height="18">
+                                <Path Data="M4,2.5 H11 L14.5,6 V15.5 H4 Z M11,2.5 V6 H14.5"
+                                      Stroke="{DynamicResource AccentLightBrush}" StrokeThickness="1.6"
+                                      StrokeLineJoin="Round" Fill="Transparent"/>
+                            </Grid>
+                            <TextBlock Text="导入本地补丁" FontSize="15" FontWeight="SemiBold"
+                                       Margin="0,12,0,2"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="选一个已经在电脑上的文件" FontSize="12" Margin="0,0,0,8"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1">
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 已经手动下载过，或别人发给你"/>
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 需要 GE_IMG_Tool.Cloud.dll"/>
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 装到本机用户目录，不需要管理员"/>
+                        </StackPanel>
+
+                        <TextBlock Grid.Row="2" Text="选择文件  →" FontSize="12" Margin="0,12,0,0"
+                                   Foreground="{DynamicResource AccentLightBrush}"/>
+                    </Grid>
+                </Button>
+
+                <!-- 下载官方补丁 -->
+                <Button x:Name="DownloadCard" Grid.Column="2" Style="{StaticResource ChoiceCard}"
+                        Click="OnDownloadClick"
+                        AutomationProperties.Name="下载官方补丁"
+                        ToolTip="从官方发布页下载并校验后安装">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0">
+                            <!-- 云 + 向下箭头 -->
+                            <Grid HorizontalAlignment="Left" Width="18" Height="18">
+                                <Path Data="M5,11 A3,3 0 0 1 5.4,5.1 A4.6,4.6 0 0 1 14.3,4.4 A3.4,3.4 0 0 1 14.4,11"
+                                      Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.6"
+                                      StrokeLineJoin="Round"/>
+                                <Line X1="9" Y1="9" X2="9" Y2="16"
+                                      Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.6"/>
+                                <Path Data="M6.5,13.5 L9,16 L11.5,13.5"
+                                      Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.6"
+                                      StrokeLineJoin="Round"/>
+                            </Grid>
+                            <TextBlock Text="下载官方补丁" FontSize="15" FontWeight="SemiBold"
+                                       Margin="0,12,0,2"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="从官方发布页获取最新版本" FontSize="12" Margin="0,0,0,8"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1">
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 下载后自动校验 SHA-256"/>
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 不匹配直接丢弃，不会装上"/>
+                            <TextBlock Style="{StaticResource CardBullet}" Text="· 需要联网，文件约 1 MB"/>
+                        </StackPanel>
+
+                        <TextBlock x:Name="DownloadCardHint" Grid.Row="2" Text="开始下载  →"
+                                   FontSize="12" Margin="0,12,0,0"
+                                   Foreground="{DynamicResource AccentLightBrush}"/>
+                    </Grid>
+                </Button>
+            </Grid>
+
+            <!-- 底部固定区：平时显示一句提示；下载/安装时变成进度与状态 -->
+            <Grid Grid.Row="2" VerticalAlignment="Center">
+                <TextBlock x:Name="IdleHint" FontSize="11" TextWrapping="Wrap"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           Text="两种方式装的是同一个文件，都只写到本机的用户目录（%LOCALAPPDATA%\GE_IMG_Tool\plugins）。"/>
+
+                <StackPanel x:Name="StatusBox" Visibility="Collapsed">
+                    <TextBlock x:Name="StatusText" TextWrapping="Wrap" FontSize="12" LineHeight="18"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                    <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                        <ProgressBar x:Name="DownloadProgress" Style="{StaticResource PclProgressBar}"
+                                     Minimum="0" Maximum="100" Value="0"/>
+                        <TextBlock x:Name="ProgressText" FontSize="11" Margin="0,4,0,0"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- 成功后的主按钮 / 失败后的重试，都停在右下角 -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                    <Button x:Name="RetryButton" Style="{StaticResource PclOutlinedButton}"
+                            Content="重试下载" Padding="14,6" Margin="0,0,8,0"
+                            Visibility="Collapsed" Click="OnRetryClick"/>
+                    <Button x:Name="StartButton" Style="{StaticResource PclFilledButton}"
+                            Content="开始使用" Padding="16,6"
+                            Visibility="Collapsed" Click="OnStartClick"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

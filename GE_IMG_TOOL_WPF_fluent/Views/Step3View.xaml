@@ -1,0 +1,204 @@
+<UserControl x:Class="GE_IMG_Tool.Views.Step3View"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:GE_IMG_Tool.Converters"
+             Background="Transparent">
+    <UserControl.Resources>
+        <conv:BoolToVisibilityConverter x:Key="Bool2Vis"/>
+        <conv:InverseBoolConverter x:Key="InvBool"/>
+    </UserControl.Resources>
+    <UserControl.InputBindings>
+        <KeyBinding Key="Z" Modifiers="Control" Command="{Binding UndoCommand}"/>
+        <KeyBinding Key="Y" Modifiers="Control" Command="{Binding RedoCommand}"/>
+    </UserControl.InputBindings>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,0,8">
+        <StackPanel Margin="0,0,4,0">
+
+            <!-- 拟合方式 -->
+            <Border Style="{StaticResource PclTitleCard}" Margin="0,0,0,8">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PclCardTitle}" Text=" 拟合方式"/>
+                    <RadioButton Margin="6,2"
+                                 GroupName="FitMode"
+                                 Content="标准拟合"
+                                 IsChecked="{Binding IsTransparentMode, Converter={StaticResource InvBool}}"/>
+                    <RadioButton Margin="6,2"
+                                 GroupName="FitMode"
+                                 Content="透明底【推荐】"
+                                 IsChecked="{Binding IsTransparentMode}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 参数 -->
+            <Border Style="{StaticResource PclTitleCard}" Margin="0,0,0,8">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PclCardTitle}" Text=" 参数"/>
+
+                    <Grid Margin="6,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="80"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="目标形状数:" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
+                        <TextBox Grid.Column="1"
+                                 Text="{Binding MaxShapes, UpdateSourceTrigger=PropertyChanged}"
+                                 HorizontalContentAlignment="Center" Padding="2,4"/>
+                    </Grid>
+
+                    <TextBlock Text="可以在拟合的不同阶段修改目标形状数，来进行细致操作"
+                               Margin="6,0,6,2"
+                               FontSize="12"
+                               Opacity="0.8"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+                    <!-- 超过稳妥量级时的常驻警告：每个图元在沙箱里都是一个真实控件 -->
+                    <Border Margin="6,4,6,2" Padding="8,6" CornerRadius="4"
+                            Visibility="{Binding HasShapeCountWarning, Converter={StaticResource Bool2Vis}}">
+                        <Border.Background>
+                            <SolidColorBrush Color="{DynamicResource WarningColor}" Opacity="0.16"/>
+                        </Border.Background>
+                        <TextBlock Text="{Binding ShapeCountWarning}" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource WarningBrush}"/>
+                    </Border>
+
+                    <TextBlock Text="{Binding IterText}"
+                               Margin="6,4"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+                    <Button Style="{StaticResource PclOutlinedButton}"
+                            Content="高级参数"
+                            Command="{Binding OpenAdvancedCommand}"
+                            HorizontalAlignment="Left"
+                            Padding="14,5" Margin="6,2"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 控制 -->
+            <Border Style="{StaticResource PclTitleCard}" Margin="0,0,0,8">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PclCardTitle}" Text=" 控制"/>
+                    <UniformGrid Columns="3" Margin="6,2">
+                        <Button Style="{StaticResource PclFilledButton}"
+                                Content="{Binding StartButtonText}"
+                                Command="{Binding StartCommand}"
+                                IsEnabled="{Binding CanStart}"
+                                Margin="0,0,4,0" Padding="4,8"/>
+                        <Button Style="{StaticResource PclOutlinedButton}"
+                                Content="暂停"
+                                Command="{Binding PauseCommand}"
+                                IsEnabled="{Binding CanPause}"
+                                Margin="4,0" Padding="4,8"/>
+                        <Button Style="{StaticResource PclOutlinedButton}"
+                                Content="清空"
+                                Command="{Binding ClearCommand}"
+                                IsEnabled="{Binding CanClear}"
+                                Margin="4,0,0,0" Padding="4,8"/>
+                    </UniformGrid>
+                    <UniformGrid Columns="2" Margin="6,2,6,4">
+                        <Button Style="{StaticResource PclOutlinedButton}"
+                                Content="↶ 撤销  Ctrl+Z"
+                                Command="{Binding UndoCommand}"
+                                IsEnabled="{Binding CanUndo}"
+                                Margin="0,0,3,0" Padding="4,7"/>
+                        <Button Style="{StaticResource PclOutlinedButton}"
+                                Content="↷ 重做  Ctrl+Y"
+                                Command="{Binding RedoCommand}"
+                                IsEnabled="{Binding CanRedo}"
+                                Margin="3,0,0,0" Padding="4,7"/>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- 运行状态 -->
+            <Border Style="{StaticResource PclTitleCard}" Margin="0,0,0,8">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PclCardTitle}" Text=" 运行状态"/>
+                    <UniformGrid Columns="3" Margin="6,4">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding ShapeCount}"
+                                       FontSize="20" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentLightBrush}"
+                                       HorizontalAlignment="Center"/>
+                            <TextBlock Text="形状"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       HorizontalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding MatchPercent, StringFormat=F1}"
+                                       FontSize="20" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentLightBrush}"
+                                       HorizontalAlignment="Center"/>
+                            <TextBlock Text="匹配%"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       HorizontalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding Rmse, StringFormat=F4}"
+                                       FontSize="20" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentLightBrush}"
+                                       HorizontalAlignment="Center"/>
+                            <TextBlock Text="均方误差"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </UniformGrid>
+                    <ProgressBar Value="{Binding Progress}"
+                                 Maximum="100"
+                                 Height="7"
+                                 Margin="6,4"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 拓展操作 -->
+            <Border Style="{StaticResource PclTitleCard}" Margin="0,0,0,8">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PclCardTitle}" Text=" 拓展操作"/>
+                    <Button Style="{StaticResource PclTonalButton}"
+                            Content="全局对象数量优化"
+                            Command="{Binding OptimizeCommand}"
+                            Margin="6,2" Padding="4,8"
+                            HorizontalAlignment="Stretch"/>
+                    <Button Style="{StaticResource PclTonalButton}"
+                            Content="自动高精度拟合"
+                            Command="{Binding AutoPrecisionCommand}"
+                            Margin="6,2" Padding="4,8"
+                            HorizontalAlignment="Stretch"/>
+                    <Button Style="{StaticResource PclOutlinedButton}"
+                            Content="[1] 框选区域"
+                            Command="{Binding SelectRoiCommand}"
+                            Margin="6,2" Padding="4,8"
+                            HorizontalAlignment="Stretch"/>
+                    <Button Style="{StaticResource PclOutlinedButton}"
+                            Content="[2.1] 框选范围优化"
+                            Command="{Binding RoiOptimizeCommand}"
+                            Margin="6,2" Padding="4,8"
+                            HorizontalAlignment="Stretch"/>
+                    <Button Style="{StaticResource PclOutlinedButton}"
+                            Content="[2.2] 框选高精度拟合"
+                            Command="{Binding RoiPrecisionCommand}"
+                            Margin="6,2" Padding="4,8"
+                            HorizontalAlignment="Stretch"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 使用说明 -->
+            <Border Style="{StaticResource PclTitleCard}" Margin="0,0,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PclCardTitle}" Text=" 使用说明"/>
+                    <TextBlock Text="{Binding UsageText}"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="6,0,6,4"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

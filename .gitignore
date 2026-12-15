@@ -1,0 +1,46 @@
+# ===== 构建产物（任何层级）=====
+
+[Bb]in/
+[Oo]bj/
+publish/
+out/
+*.user
+*.suo
+
+# ===== IDE =====
+
+.vs/
+.vscode/
+.idea/
+*.swp
+.idea.*
+
+# ===== 二进制 / 发布包（本仓库只存源码）=====
+
+*.exe
+*.pdb
+*.dll
+*.zip
+*.7z
+*.nupkg
+
+# ===== 运行期数据（用户本地状态，绝不入库）=====
+
+GE_IMG_TOOL_WPF_fluent/sessions/
+GE_IMG_TOOL_WPF_fluent/artifacts/
+*.log
+
+# ===== 测试用参考图（版权原因，不进仓库）=====
+#
+# 实验台/批量测试用的图是第三方作品（米哈游官方立绘、番剧截图等），
+# 不能随源码分发。想复现实验请自备图片，放到：
+#     LPGS_Core/KernelLab/images/
+# 文件名需与 KernelLab/Program.cs 里的注册名一致（anime / base2 / card / wall ...）。
+LPGS_Core/KernelLab/images/
+
+# ===== 本机工具/临时 =====
+
+_thumbs.db
+Thumbs.db
+desktop.ini
+*.tmp

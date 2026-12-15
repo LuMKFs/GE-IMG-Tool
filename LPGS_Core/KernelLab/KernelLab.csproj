@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    KernelLab —— LPGS 核形状可行性实验台。
+    与生产代码零耦合：不引用 LPGS.Core，也不改它；只是照着它的算法骨架复刻一遍，
+    好让"只换核"成为唯一自变量。
+
+    放在 LPGS_Core 目录下但没有被 LPGS.Core.csproj 引用，所以不会进生产构建。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>KernelLab</AssemblyName>
+    <RootNamespace>KernelLab</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+</Project>

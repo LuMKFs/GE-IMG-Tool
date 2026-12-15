@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    LPGS 契约程序集
+    ─────────────────────────────────────────────
+    只放"接口与数据"，不放任何实现。
+    宿主机（WPF 应用）与所有 LPGS 插件都引用它，这样：
+      · 插件可以独立升级、独立发布（一个 DLL）
+      · 契约一旦变了，版本号必然变，宿主机能拒绝加载旧插件
+
+    ★ 刻意不引用 System.Drawing / WPF：
+      契约只认像素缓冲（byte[] RGBA），这样插件不绑死在一套图形栈上，
+      也天然支持多线程（缓冲可以跨线程传，GDI+ 对象不行）。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>LPGS.Abstractions</AssemblyName>
+    <RootNamespace>LPGS.Abstractions</RootNamespace>
+    <Version>1.0.0</Version>
+    <Authors>GIA Editor Team</Authors>
+    <Product>LPGS Abstractions</Product>
+    <Description>LPGS 拟合核心的公开契约（宿主与插件共用）</Description>
+  </PropertyGroup>
+
+</Project>

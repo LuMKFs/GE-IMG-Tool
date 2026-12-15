@@ -1,0 +1,65 @@
+<Window x:Class="GE_IMG_Tool.Views.HighResWarningDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="高分辨率拟合提醒"
+        Width="460" Height="320"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BackgroundBrush}"
+        ShowInTaskbar="False">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="24">
+            <!-- 警示图标 -->
+            <Border Width="46" Height="46" CornerRadius="23"
+                    Background="{DynamicResource ErrorFillBrush}" HorizontalAlignment="Left"
+                    Margin="0,0,0,14">
+                <TextBlock Text="!"
+                           FontSize="24" FontWeight="SemiBold" Foreground="White"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+
+            <TextBlock Text="检测到高分辨率图片"
+                       FontSize="20" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       Margin="0,0,0,8"/>
+            <TextBlock x:Name="SizeText"
+                       FontSize="13"
+                       Foreground="{DynamicResource AccentBrush}"
+                       Margin="0,0,0,10"/>
+
+            <TextBlock Text="高分辨率拟合（边长超过 500px）会大幅增加内存与 CPU 消耗，可能导致软件卡顿、假死甚至长时间无响应，同时需要更长的拟合时间。"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       TextWrapping="Wrap"/>
+            <TextBlock Text="建议保持 500px 以获得流畅的拟合体验；若需要更多细节，可谨慎选择更高分辨率。"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,8,0,0"/>
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderLightBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="ResetBtn"
+                        Style="{StaticResource PclFilledButton}"
+                        Content="重设为 500 像素"
+                        Click="OnReset"
+                        Padding="14,8" Margin="0,0,8,0"
+                        IsDefault="True"/>
+                <Button x:Name="ConfirmBtn"
+                        Style="{StaticResource PclOutlinedButton}"
+                        Content="我已知晓"
+                        Click="OnContinue"
+                        Padding="14,8"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

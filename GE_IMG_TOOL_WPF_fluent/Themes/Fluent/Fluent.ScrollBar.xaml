@@ -1,0 +1,113 @@
+<!--
+  Fluent 滚动条
+  ===============================================================
+  Fluent 滚动条的特征：没有箭头按钮、细轨、圆头滑块、悬停加粗。
+  兼容性设计：
+    · 尺寸保持原来的 8 DIP（原来只是设了 Width=8，模板是系统默认带箭头的），
+      所以 ScrollViewer 分配的空间不变，内容不会位移。
+    · 轨道点击翻页靠两个“完全透明”的 RepeatButton 实现，与 WinUI 做法一致。
+    · 垂直/水平各有一套滑块模板，由 ScrollBar 模板的 Orientation 触发器切换
+      （Thumb 自身没有 Orientation 属性，不能靠它判断方向）。
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ==================== 垂直滑块 ==================== -->
+    <ControlTemplate x:Key="FluentScrollThumbVertical" TargetType="Thumb">
+        <Grid Background="Transparent">
+            <Border x:Name="Bar"
+                    Width="4"
+                    Margin="0,2"
+                    HorizontalAlignment="Center"
+                    Background="{DynamicResource ControlStrongFillBrush}"
+                    CornerRadius="2"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bar" Property="Width" Value="6"/>
+                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource TextSecondaryBrush}"/>
+            </Trigger>
+            <Trigger Property="IsDragging" Value="True">
+                <Setter TargetName="Bar" Property="Width" Value="6"/>
+                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource TextSecondaryBrush}"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <!-- ==================== 水平滑块 ==================== -->
+    <ControlTemplate x:Key="FluentScrollThumbHorizontal" TargetType="Thumb">
+        <Grid Background="Transparent">
+            <Border x:Name="Bar"
+                    Height="4"
+                    Margin="2,0"
+                    VerticalAlignment="Center"
+                    Background="{DynamicResource ControlStrongFillBrush}"
+                    CornerRadius="2"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bar" Property="Height" Value="6"/>
+                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource TextSecondaryBrush}"/>
+            </Trigger>
+            <Trigger Property="IsDragging" Value="True">
+                <Setter TargetName="Bar" Property="Height" Value="6"/>
+                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource TextSecondaryBrush}"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <!-- ==================== ScrollBar ==================== -->
+    <Style x:Key="PclScrollBar" TargetType="ScrollBar">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Width" Value="8"/>
+        <Setter Property="MinWidth" Value="8"/>
+        <!-- Fluent 覆盖式滚动条：空闲时半透明，滚动/悬停时由 ScrollBarOverlay 淡入到 1 -->
+        <Setter Property="Opacity" Value="0.45"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ScrollBar">
+                    <Grid x:Name="Root" Background="Transparent">
+                        <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="{x:Static ScrollBar.PageUpCommand}"
+                                              Style="{StaticResource FluentInvisibleRepeatButton}"/>
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb x:Name="Thumb"
+                                       MinHeight="24"
+                                       Template="{StaticResource FluentScrollThumbVertical}"/>
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="{x:Static ScrollBar.PageDownCommand}"
+                                              Style="{StaticResource FluentInvisibleRepeatButton}"/>
+                            </Track.IncreaseRepeatButton>
+                        </Track>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Orientation" Value="Horizontal">
+                            <Setter TargetName="Root" Property="Height" Value="8"/>
+                            <Setter TargetName="PART_Track" Property="Orientation" Value="Horizontal"/>
+                            <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                            <Setter TargetName="Thumb" Property="MinHeight" Value="0"/>
+                            <Setter TargetName="Thumb" Property="MinWidth" Value="24"/>
+                            <Setter TargetName="Thumb" Property="Template"
+                                    Value="{StaticResource FluentScrollThumbHorizontal}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto"/>
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="Height" Value="8"/>
+                <Setter Property="MinHeight" Value="8"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style TargetType="ScrollBar" BasedOn="{StaticResource PclScrollBar}"/>
+
+</ResourceDictionary>

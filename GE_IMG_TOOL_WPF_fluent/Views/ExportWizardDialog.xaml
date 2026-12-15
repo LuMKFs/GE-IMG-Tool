@@ -1,0 +1,351 @@
+<Window x:Class="GE_IMG_Tool.Views.ExportWizardDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="输出设置" Width="780" Height="600"
+        MinWidth="680" MinHeight="440"
+        ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BackgroundBrush}">
+
+    <Window.Resources>
+        <!-- 大卡片按钮：整块可点，悬停描边转强调色，禁用整体变淡（与首启向导同一套语言） -->
+        <Style x:Key="ChoiceCard" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Card" CornerRadius="8"
+                                Background="{DynamicResource CardBackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderLightBrush}"
+                                BorderThickness="2" Padding="16,14" SnapsToDevicePixels="True">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource SurfaceHighBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Card" Property="Opacity" Value="0.45"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+
+                            <!-- 选中态：强调色描边 + 强调色淡底，一眼能看出选了哪个 -->
+                            <Trigger Property="Tag" Value="selected">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+                                <Setter Property="Opacity" Value="1"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Bullet" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="LineHeight" Value="19"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="20,16,20,14">
+
+        <!-- ============ 第 1 步：选类型 ============ -->
+        <Grid x:Name="StepType">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                <TextBlock Text="要导出成什么？" FontSize="18" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBlock Text="两条路互不影响，导出后都能在对应的地方用。" FontSize="12" Margin="0,4,0,0"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </StackPanel>
+
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="14"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- 左：GIA -->
+                <Button x:Name="CardGia" Grid.Column="0" Style="{StaticResource ChoiceCard}"
+                        Click="OnChooseGia" AutomationProperties.Name="导出 GIA 对象组">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0">
+                            <Border Width="30" Height="30" CornerRadius="6" HorizontalAlignment="Left"
+                                    Background="{DynamicResource AccentSubtleBrush}">
+                                <TextBlock Text="GIA" FontSize="11" FontWeight="SemiBold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource AccentLightBrush}"/>
+                            </Border>
+                            <TextBlock Text="导出 GIA 对象组" FontSize="15" FontWeight="SemiBold" Margin="0,12,0,2"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="直接生成可导入游戏的 .gia 文件" FontSize="12" Margin="0,0,0,8"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Row="1">
+                            <TextBlock Style="{StaticResource Bullet}" Text="· 一步得到成品对象组，不用手工摆控件"/>
+                            <TextBlock Style="{StaticResource Bullet}" Text="· 适合 UI 控件组的批量还原"/>
+                            <TextBlock Style="{StaticResource Bullet}" Text="· 需要联网补丁（服务端打包）"/>
+                        </StackPanel>
+                        <TextBlock x:Name="GiaHint" Grid.Row="2" FontSize="12" Margin="0,12,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource AccentLightBrush}"/>
+                    </Grid>
+                </Button>
+
+                <!-- 右：Lua -->
+                <Button x:Name="CardLua" Grid.Column="2" Style="{StaticResource ChoiceCard}"
+                        Click="OnChooseLua" AutomationProperties.Name="导出 Lua 脚本">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0">
+                            <Border Width="30" Height="30" CornerRadius="6" HorizontalAlignment="Left"
+                                    Background="{DynamicResource AccentSubtleBrush}">
+                                <TextBlock Text="Lua" FontSize="11" FontWeight="SemiBold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource AccentLightBrush}"/>
+                            </Border>
+                            <TextBlock Text="导出 Lua 脚本" FontSize="15" FontWeight="SemiBold" Margin="0,12,0,2"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="拿到千星沙箱里挂上就跑" FontSize="12" Margin="0,0,0,8"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Row="1">
+                            <TextBlock Style="{StaticResource Bullet}" Text="· 图元数据压进脚本，不依赖任何联网功能"/>
+                            <TextBlock Style="{StaticResource Bullet}" Text="· 可只出脚本，也可带完整数据集"/>
+                            <TextBlock Style="{StaticResource Bullet}" Text="· 全离线，现在就能用"/>
+                        </StackPanel>
+                        <TextBlock Grid.Row="2" Text="现在就能用  →" FontSize="12" Margin="0,12,0,0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    </Grid>
+                </Button>
+            </Grid>
+
+            <TextBlock Grid.Row="2" FontSize="11" Margin="0,12,0,0" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Text="GIA 打包在服务端完成，所以离线版走 Lua 这条路。两条路的拟合结果完全相同。"/>
+        </Grid>
+
+        <!-- ============ 第 2 步：GIA 设置 ============ -->
+        <Grid x:Name="StepGia" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Style="{StaticResource PclTextButton}" Content="←"
+                        Padding="8,4" Margin="0,0,10,0" Click="OnBackToType" ToolTip="回到上一步"/>
+                <TextBlock Grid.Column="1" Text="GIA 导出设置" FontSize="18" FontWeight="SemiBold"
+                           VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+            </Grid>
+
+            <StackPanel Grid.Row="1">
+                <TextBlock Text="对象组名称" FontSize="12" Margin="0,0,0,4"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBox x:Name="TxtObjectName" Padding="6,6" FontSize="13"/>
+
+                <TextBlock Text="对象类型" FontSize="12" Margin="0,16,0,6"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <RadioButton x:Name="RdoUi" GroupName="objtype" IsChecked="True" Content="UI 控件组（界面元素）"
+                             Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <RadioButton x:Name="RdoAsset" GroupName="objtype" Margin="0,6,0,0" Content="素材组（图形素材）"
+                             Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                <TextBlock Margin="0,16,0,0" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextTertiaryBrush}"
+                           Text="组内对象上限固定 500：超过这个数的对象组在游戏里容易加载异常，所以不开放调整。"/>
+            </StackPanel>
+
+            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Style="{StaticResource PclOutlinedButton}" Content="取消" Padding="18,8" Margin="0,0,10,0"
+                        Click="OnCancel"/>
+                <Button Style="{StaticResource PclFilledButton}" Content="开始导出" Padding="22,8"
+                        Click="OnConfirmGia"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- ============ 第 3 步：Lua 设置 ============ -->
+        <Grid x:Name="StepLua" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Style="{StaticResource PclTextButton}" Content="←"
+                        Padding="8,4" Margin="0,0,10,0" Click="OnBackToType" ToolTip="回到上一步"/>
+                <TextBlock Grid.Column="1" Text="Lua 导出设置" FontSize="18" FontWeight="SemiBold"
+                           VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+            </Grid>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="14"/>
+                            <ColumnDefinition Width="1.15*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="文件名" FontSize="12" Margin="0,0,0,4"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtFileName" Padding="6,6" FontSize="13"/>
+                            <TextBlock Text="图片控件索引" FontSize="12" Margin="0,12,0,4"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtPrefabId" Padding="6,6" FontSize="13"/>
+                            <TextBlock Text="圆形贴图资源 ID" FontSize="12" Margin="0,12,0,4"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="TxtAssetId" Padding="6,6" FontSize="13" IsReadOnly="True"
+                                     Foreground="{DynamicResource TextSecondaryBrush}"
+                                     ToolTip="固定值，与验收通过的实机脚本一致，无需修改"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="说明" FontSize="12" Margin="0,0,0,4"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Style="{StaticResource Bullet}" Text="文件名：沙箱里映射的就是这个名字，不含扩展名。"/>
+                            <TextBlock Style="{StaticResource Bullet}" Margin="0,6,0,0"
+                                       Text="图片控件索引：在「界面控件组库 → 客户端控件模板」里选中那个图片模板，看它的「控件模板索引 ID」，是个很大的整数（形如 1073741847）。"/>
+                            <TextBlock Style="{StaticResource Bullet}" Margin="0,6,0,0"
+                                       Text="贴图资源 ID：图元都靠这一张圆图拉伸出来。固定值，不用改。"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- GPSS 品牌区：徽标 + 中文名 + 三个硬指标 -->
+                    <StackPanel Orientation="Horizontal" Margin="0,18,0,8">
+                        <Border Background="{DynamicResource AccentSubtleBrush}" CornerRadius="4"
+                                Padding="8,3" VerticalAlignment="Center">
+                            <TextBlock Text="GPSS v1" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentLightBrush}"/>
+                        </Border>
+                        <TextBlock Text="图元流压缩" FontSize="13.5" FontWeight="SemiBold" Margin="9,0,0,0"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock Text="自研算法 · 数据 ~1/4.5 · 纯 Lua 解码 · 零依赖" FontSize="10.5"
+                                   Margin="11,1,0,0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextTertiaryBrush}"/>
+                    </StackPanel>
+                    <StackPanel>
+
+                        <!-- 不压缩 -->
+                        <Button x:Name="CardOff" Style="{StaticResource ChoiceCard}" Click="OnPickOff"
+                                AutomationProperties.Name="原始明文" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="146"/>
+                                    <ColumnDefinition Width="356"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="原始明文" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="不使用 GPSS，不需要解码器" FontSize="11" Margin="0,2,0,0"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                                <Border Grid.Column="1" Height="20" CornerRadius="3" ClipToBounds="True"
+                                        Background="{DynamicResource ControlFillBrush}" VerticalAlignment="Center">
+                                    <Rectangle x:Name="BarOff" HorizontalAlignment="Left" Fill="{DynamicResource TextTertiaryBrush}"/>
+                                </Border>
+                                <TextBlock x:Name="LblOff" Grid.Column="2" VerticalAlignment="Center" Margin="12,0,0,0"
+                                           FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            </Grid>
+                        </Button>
+
+                        <!-- 内联压缩 -->
+                        <Button x:Name="CardInline" Style="{StaticResource ChoiceCard}" Click="OnPickInline"
+                                AutomationProperties.Name="GPSS 内联压缩">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="146"/>
+                                    <ColumnDefinition Width="356"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="GPSS 内联（推荐）" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="自包含单文件，装上即用" FontSize="11" Margin="0,2,0,0"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                                <Border Grid.Column="1" Height="20" CornerRadius="3" ClipToBounds="True"
+                                        Background="{DynamicResource ControlFillBrush}" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Rectangle x:Name="BarInlineData" Fill="{DynamicResource AccentBrush}"/>
+                                        <Rectangle x:Name="BarInlineDec" Fill="#FFC061"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock x:Name="LblInline" Grid.Column="2" VerticalAlignment="Center" Margin="12,0,0,0"
+                                           FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            </Grid>
+                        </Button>
+
+                        <!-- 图例：两根柱子共用同一条轨道，长度可以直接比 -->
+                        <StackPanel Orientation="Horizontal" Margin="4,2,0,0">
+                            <Rectangle Width="9" Height="9" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Text=" 图元数据" FontSize="10.5" Margin="0,0,10,0" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                            <Rectangle Width="9" Height="9" Fill="#FFC061" VerticalAlignment="Center"/>
+                            <TextBlock Text=" 解码器（固定 8.6K）" FontSize="10.5" Margin="0,0,10,0" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                            <Rectangle Width="9" Height="9" Fill="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Text=" 明文行" FontSize="10.5" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock x:Name="LblPackAdvice" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextTertiaryBrush}"/>
+
+                    <CheckBox x:Name="ChkFull" Margin="0,14,0,0" IsChecked="True"
+                              Content="导出完整数据集（shapes / metrics / 对照图 / README.txt）"
+                              Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock Margin="26,3,0,0" FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextTertiaryBrush}"
+                               Text="不勾选则只输出一个 .lua 文件——只想拿去沙箱跑的话选这个。"/>
+
+                    
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 底栏固定不动：教程入口放左边，任何分辨率下都够得着 -->
+            <Grid Grid.Row="2" Margin="0,10,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Style="{StaticResource PclTextButton}"
+                        Content="第一次导入？看接入步骤 →" Padding="2,4" VerticalAlignment="Center"
+                        Click="OnShowGuide" ToolTip="千星沙箱里怎么接这份 Lua"/>
+                <Button Grid.Column="2" Style="{StaticResource PclOutlinedButton}" Content="取消"
+                        Padding="18,8" Margin="0,0,10,0" Click="OnCancel"/>
+                <Button Grid.Column="3" Style="{StaticResource PclFilledButton}" Content="开始导出"
+                        Padding="22,8" Click="OnConfirmLua"/>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

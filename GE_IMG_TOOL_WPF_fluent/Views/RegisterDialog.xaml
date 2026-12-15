@@ -1,0 +1,98 @@
+<Window x:Class="GE_IMG_Tool.Views.RegisterDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="设备注册"
+        Width="440" Height="400"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BackgroundBrush}"
+        ShowInTaskbar="False">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="20">
+            <TextBlock Text="首次使用需要注册设备，即注册后使用本工具导出的GIA文件会包含您的UID。&#x0a;请输入您的 UID 并上传 GIA 文件进行验证。&#x0a;GIA文件要求：用所填UID的账号简单导出一个gia文件即可，比如包含一个按钮的界面控件。"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,0,0,12"
+                       TextWrapping="Wrap"/>
+
+            <TextBlock Text="UID:"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       Margin="0,0,0,4"/>
+            <TextBox Text="{Binding Uid, UpdateSourceTrigger=PropertyChanged}"
+                     Margin="0,0,0,12" Padding="6,6"/>
+
+            <TextBlock Text="GIA 文件:"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       Margin="0,0,0,4"/>
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox Grid.Column="0"
+                         Text="{Binding GiaFilePath, UpdateSourceTrigger=PropertyChanged}"
+                         IsReadOnly="True"
+                         Padding="6,6" Margin="0,0,8,0"/>
+                <Button Grid.Column="1"
+                        Style="{StaticResource PclOutlinedButton}"
+                        Content="浏览..."
+                        Command="{Binding BrowseGiaFileCommand}"
+                        Padding="12,6"/>
+            </Grid>
+
+            <TextBlock Text="{Binding StatusText}"
+                       FontSize="12"
+                       Foreground="{DynamicResource AccentLightBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,8,0,0"/>
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderLightBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- 没有自己的 UID 时的一键入口：以公共账号(100000000)登录，不需要 GIA 文件 -->
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <Button Style="{StaticResource PclOutlinedButton}"
+                            Content="以公共账号登录"
+                            Command="{Binding LoginPublicCommand}"
+                            HorizontalAlignment="Left"
+                            Padding="16,8"
+                            ToolTipService.ToolTip="用公共 UID 100000000 直接进入，无需 GIA 文件"/>
+                    <TextBlock Text="公共账号不支持云端设置同步。"
+                               FontSize="11"
+                               Margin="0,6,0,0"
+                               TextWrapping="NoWrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                            HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Style="{StaticResource PclOutlinedButton}"
+                            Content="取消"
+                            Click="OnCancel"
+                            Padding="16,8" Margin="0,0,8,0"
+                            IsCancel="True"/>
+                    <Button Style="{StaticResource PclFilledButton}"
+                            Content="注册"
+                            Command="{Binding RegisterCommand}"
+                            Padding="16,8"
+                            IsDefault="True"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,90 @@
+<!--
+  Fluent 令牌 · 高对比度回退
+  ===============================================================
+  规范要求：高对比度模式下不得保留自定义配色，必须回退到系统颜色。
+  本字典在检测到 SystemParameters.HighContrast 时最后合并（App.ApplyThemeInternal），
+  因此它覆盖 Tokens.Dark / Tokens.Light 的同名键。
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- 颜色键 -->
+    <Color x:Key="BackgroundColor">{StaticResource {x:Static SystemColors.WindowColorKey}}</Color>
+    <Color x:Key="SurfaceColor">{StaticResource {x:Static SystemColors.WindowColorKey}}</Color>
+    <Color x:Key="SurfaceHighColor">{StaticResource {x:Static SystemColors.WindowColorKey}}</Color>
+    <Color x:Key="CardBackgroundColor">{StaticResource {x:Static SystemColors.WindowColorKey}}</Color>
+    <Color x:Key="InputBackgroundColor">{StaticResource {x:Static SystemColors.WindowColorKey}}</Color>
+    <Color x:Key="ControlFillColor">{StaticResource {x:Static SystemColors.WindowColorKey}}</Color>
+    <Color x:Key="ControlFillHoverColor">{StaticResource {x:Static SystemColors.HighlightColorKey}}</Color>
+    <Color x:Key="ControlFillPressedColor">{StaticResource {x:Static SystemColors.HighlightColorKey}}</Color>
+    <Color x:Key="ControlFillDisabledColor">{StaticResource {x:Static SystemColors.WindowColorKey}}</Color>
+    <Color x:Key="BorderColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="BorderLightColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="ControlStrongFillColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="ControlStrongStrokeColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="TextPrimaryColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="TextSecondaryColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="TextTertiaryColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="TextDisabledColor">{StaticResource {x:Static SystemColors.GrayTextColorKey}}</Color>
+    <Color x:Key="TextOnAccentColor">{StaticResource {x:Static SystemColors.HighlightTextColorKey}}</Color>
+    <Color x:Key="AccentColor">{StaticResource {x:Static SystemColors.HighlightColorKey}}</Color>
+    <Color x:Key="AccentLightColor">{StaticResource {x:Static SystemColors.HighlightColorKey}}</Color>
+    <Color x:Key="AccentDarkColor">{StaticResource {x:Static SystemColors.HighlightColorKey}}</Color>
+    <Color x:Key="HoverOverlayColor">#00000000</Color>
+    <Color x:Key="PressedOverlayColor">#00000000</Color>
+    <Color x:Key="FocusOuterColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="FocusInnerColor">{StaticResource {x:Static SystemColors.WindowColorKey}}</Color>
+    <Color x:Key="SuccessColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="WarningColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="ErrorColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="CanvasBackgroundColor">{StaticResource {x:Static SystemColors.WindowColorKey}}</Color>
+    <Color x:Key="CanvasGridColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="CanvasPrecisionColor">{StaticResource {x:Static SystemColors.WindowTextColorKey}}</Color>
+    <Color x:Key="OverlayScrimColor">{StaticResource {x:Static SystemColors.WindowColorKey}}</Color>
+
+    <!-- 画刷键 -->
+    <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource {x:Static SystemColors.WindowColorKey}}"/>
+    <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource {x:Static SystemColors.WindowColorKey}}"/>
+    <SolidColorBrush x:Key="SurfaceHighBrush" Color="{StaticResource {x:Static SystemColors.WindowColorKey}}"/>
+    <SolidColorBrush x:Key="CardBackgroundBrush" Color="{StaticResource {x:Static SystemColors.WindowColorKey}}"/>
+    <SolidColorBrush x:Key="InputBackgroundBrush" Color="{StaticResource {x:Static SystemColors.WindowColorKey}}"/>
+    <SolidColorBrush x:Key="ControlFillBrush" Color="{StaticResource {x:Static SystemColors.WindowColorKey}}"/>
+    <SolidColorBrush x:Key="ControlFillHoverBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="ControlFillPressedBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="ControlFillDisabledBrush" Color="{StaticResource {x:Static SystemColors.WindowColorKey}}"/>
+    <SolidColorBrush x:Key="ControlStrongFillBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="ControlStrongStrokeBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="BorderLightBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="DividerBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="TextTertiaryBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="TextDisabledBrush" Color="{StaticResource {x:Static SystemColors.GrayTextColorKey}}"/>
+    <SolidColorBrush x:Key="TextOnAccentBrush" Color="{StaticResource {x:Static SystemColors.HighlightTextColorKey}}"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="AccentLightBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="AccentDarkBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="AccentPressedBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="AccentSubtleBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="AccentSubtleHoverBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="AccentBorderSubtleBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="AccentChipFillBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="AccentChipBorderBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="HoverOverlayBrush" Color="Transparent"/>
+    <SolidColorBrush x:Key="PressedOverlayBrush" Color="Transparent"/>
+    <SolidColorBrush x:Key="FocusOuterBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="FocusInnerBrush" Color="{StaticResource {x:Static SystemColors.WindowColorKey}}"/>
+    <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="ErrorBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="ErrorFillBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="WarningFillBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="SuccessFillBrush" Color="{StaticResource {x:Static SystemColors.HighlightColorKey}}"/>
+    <SolidColorBrush x:Key="CanvasBackgroundBrush" Color="{StaticResource {x:Static SystemColors.WindowColorKey}}"/>
+    <SolidColorBrush x:Key="CanvasGridBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="CanvasPrecisionBrush" Color="{StaticResource {x:Static SystemColors.WindowTextColorKey}}"/>
+    <SolidColorBrush x:Key="OverlayScrimBrush" Color="{StaticResource {x:Static SystemColors.WindowColorKey}}"/>
+
+</ResourceDictionary>

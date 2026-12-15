@@ -1,0 +1,63 @@
+# ===== 构建产物 =====
+[Bb]in/
+[Oo]bj/
+publish/
+*.user
+*.suo
+
+# ===== IDE =====
+.vs/
+.vscode/
+.idea/
+*.swp
+
+# ===== 发布/打包产物（本仓库只存源码，不存 exe/zip）=====
+*.exe
+*.pdb
+*.dll
+*.zip
+*.7z
+
+# ===== 日志与临时文件 =====
+*.log
+build.log
+*.tmp
+*.bak
+~$*
+
+# ===== 操作系统 =====
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ===== 生成的运行时产物 =====
+# 拟合数据集导出目录（CLI T0 之后会产出，不入库）
+datasets/
+sessions/
+
+# ===== 本机配置与身份（绝不入库）=====
+# 客户端运行时写在 %LOCALAPPDATA%\GE_IMG_Tool 下；这里再兜一层，
+# 防止有人把配置/缓存复制到仓库目录后误提交。
+*.cfg
+device.key
+*.local.json
+server_nodes.json
+
+# ===== 云端补丁（私有，永不入库）=====
+# 补丁是按契约实现联网层的私有程序集；仓库里只应有接口与离线实现。
+GE_IMG_Tool.Cloud.dll
+GE_IMG_Tool.Cloud.pdb
+plugins/
+
+# ===== 私有文档（服务端协议 / 运营资料）=====
+# 描述服务端接口与运营细节，不属于开源范围。
+docs/kb/
+docs/GEIMG_防逆向方案.md
+
+# ===== 自测产物（截图、布局对比 JSON）=====
+artifacts/
+
+# ===== Python 缓存（scripts/ 里有几个小工具）=====
+__pycache__/
+*.pyc
+

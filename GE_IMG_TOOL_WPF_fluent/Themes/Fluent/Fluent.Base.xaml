@@ -1,0 +1,76 @@
+<!--
+  Fluent 基础层（与主题无关）
+  ===============================================================
+  放三类东西：
+    1. 字体与字号（唯一来源：ThemeFontFamily / ThemeFontSize）
+    2. 全局隐式样式：Control（字体/字号/前景色）、TextBlock（字体）
+    3. 供其它模板复用的“无外观”控件样式与圆角常量
+
+  为什么不放颜色：颜色一律来自 Tokens.*.xaml，靠 DynamicResource 引用，
+  这样换主题 = 换一套令牌，换强调色 = 改几个画刷，模板一行都不用动。
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+    <!-- ==================== 排版 ====================
+         字体栈与参照实现（WinUI 3 的 SuperCalc）一致：
+           Windows 11 → Segoe UI Variable Text（Fluent 标准拉丁字体）
+           Windows 10 → 自动回退到 Segoe UI
+           中文       → 微软雅黑 UI（交给字体回退，不写死中文字体）
+         字号阶梯对齐参照实现：11 元数据 / 12 小标签 / 13 正文 / 20 对话框标题 / 24 展示。 -->
+    <FontFamily x:Key="ThemeFontFamily">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
+    <sys:Double x:Key="ThemeFontSize">13</sys:Double>
+    <sys:Double x:Key="FluentCaptionFontSize">12</sys:Double>
+    <sys:Double x:Key="FluentBodyFontSize">13</sys:Double>
+    <sys:Double x:Key="FluentSubtitleFontSize">20</sys:Double>
+    <sys:Double x:Key="FluentTitleFontSize">24</sys:Double>
+
+    <!-- ==================== 几何 ====================
+         Fluent 的圆角档位：控件 4 / 浮出层与卡片 8。不要引入 >8 的圆角。 -->
+    <CornerRadius x:Key="FluentControlCornerRadius">4</CornerRadius>
+    <CornerRadius x:Key="FluentOverlayCornerRadius">8</CornerRadius>
+    <sys:Double x:Key="FluentControlMinHeight">32</sys:Double>
+
+    <!-- ==================== 全局隐式样式 ==================== -->
+    <Style TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource ThemeFontFamily}"/>
+    </Style>
+
+    <Style TargetType="Control">
+        <Setter Property="FontFamily" Value="{DynamicResource ThemeFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource ThemeFontSize}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    </Style>
+
+    <!-- ==================== 复用件 ==================== -->
+
+    <!-- 完全不可见的 RepeatButton：滚动条与 Slider 的“翻页/跳转”区域。
+         Fluent 的滚动条没有箭头按钮，但点击轨道仍应翻页，靠的就是这两个透明区域。 -->
+    <Style x:Key="FluentInvisibleRepeatButton" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border Background="Transparent"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 键盘焦点环（Fluent 双层焦点框的外层）。
+         用法：在模板里放一个 Border，CornerRadius 比控件大 2，
+         Margin="-3"，BorderThickness=2，IsKeyboardFocused 时显示。 -->
+    <Style x:Key="FluentFocusRing" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusOuterBrush}"/>
+        <Setter Property="BorderThickness" Value="2"/>
+        <Setter Property="CornerRadius" Value="6"/>
+        <Setter Property="Margin" Value="-3"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="Visibility" Value="Collapsed"/>
+    </Style>
+
+</ResourceDictionary>

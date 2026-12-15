@@ -1,0 +1,75 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>GE_IMG_Tool</AssemblyName>
+    <RootNamespace>GE_IMG_Tool</RootNamespace>
+    <Version>1.3.0</Version>
+    <!-- 显示给用户与上报给服务端的版本号在 App.Version；这里给程序集用数字版本。
+         Fluent 移植分支对外版本为 1.3.0beta（程序集版本必须是四段数字，故仍保留 1.3.0）。 -->
+    <InformationalVersion>1.3.0beta</InformationalVersion>
+    <Authors>GIA Editor Team</Authors>
+    <Product>GE-IMG Tool</Product>
+    <Description>轻量化图像拟合工具 (WPF 版)</Description>
+    <ApplicationIcon>res\app.ico</ApplicationIcon>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishTrimmed>false</PublishTrimmed>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <NoWarn>WFO1000</NoWarn>
+    <!-- 双模式入口：CLI 走 Cli.Program，GUI 仍由它内部构造 App 启动。
+         不设此项会与 WPF SDK 为 App.xaml 生成的 Main 冲突（CS0017）。 -->
+    <StartupObject>GE_IMG_Tool.Cli.Program</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.*" />
+  </ItemGroup>
+
+  <!-- 拟合算法核心：独立工程，可随时替换。
+       LPGS 只提供"怎么拟合"（候选/评估/精修/收敛），不含会话、命令、导出、UI。
+       GPSS（图元压缩）不在这里，它属于应用侧。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\LPGS_Core\LPGS.Core.csproj" />
+    <!-- 契约程序集：宿主与插件共用同一份，插件不得自带副本 -->
+    <ProjectReference Include="..\LPGS.Abstractions\LPGS.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="res\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <!-- 新功能说明 HTML：随程序输出，可编辑增删 -->
+  <ItemGroup>
+    <None Update="WhatsNew.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <!-- AI 上手提示词：随程序一起发出去。内测时"把哪个文件发给 AI"是个真问题——
+       放在 exe 旁边最省事，不用让人翻仓库。
+       注意：知识库快照（docs/kb）属于服务端侧内容，不进公开仓库，因此不再随包复制。 -->
+  <ItemGroup>
+    <None Update="docs\GEIMG_AI*.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lua 渲染模板：作为嵌入资源，保证任何情况下都读得到（模板本身在 res/ 里可读可改） -->
+    <EmbeddedResource Include="res\lua_template.lua" LogicalName="lua_template.lua" />
+    <!-- GPSS 解码器：内联进导出脚本，或作为独立文件随数据集一起交付（见 LuaPackWriter） -->
+    <EmbeddedResource Include="res\geimg_pack.lua" LogicalName="geimg_pack.lua" />
+    <Resource Include="res\GEIMG LOGO.png" />
+    <Resource Include="res\lpgs_logo.png" />
+  </ItemGroup>
+
+</Project>

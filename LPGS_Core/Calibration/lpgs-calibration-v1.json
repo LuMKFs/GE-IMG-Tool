@@ -1,0 +1,79 @@
+{
+  "version": "lpgs-calibration-v1",
+  "created": "2026-10-26",
+  "status": "experimental",
+  "note": "样本 13 张。系数只用于给出【起点预算】，实际出图请用 output-res 指标复核。",
+
+  "reference": {
+    "fitMaxDim": 800,
+    "shapes": 24000,
+    "candidates": 128,
+    "mutations": 32,
+    "kernel": "cone(1-q)",
+    "sizeScale": 1.0,
+    "bg": "mean",
+    "outputWidth": 2560,
+    "metric": "PSNR/SSIM 在输出分辨率下与原图比较"
+  },
+
+  "kernelDecision": {
+    "chosen": "cone(1-q)",
+    "evidence": "三轮盲测（4+4+4 候选）：cone 在 8 张图上 6 次肉眼第一、从未掉出前二；数值上比 smooth(lo=0.1) 低约 0.4 dB，但肉眼稳定胜出，且 0.4 dB 约等于 1.15 倍图元，不值得换。",
+    "rejected": [
+      "hard(mask) - 无抗锯齿，细线会断且出台阶",
+      "hard+AA(sdf) - 长尾最差，收益不如软核",
+      "smooth(lo=0.1) - 32% 半径实心平台，在渐变/暗部留下块状拼接",
+      "pow(m=0.6) / pow(m=1.5) / smooth(lo=0) / gauss - 均不如 cone"
+    ]
+  },
+
+  "difficultyModel": {
+    "form": "psnr_at_reference = a + b * edgeDensity",
+    "a": 32.30,
+    "b": -26.96,
+    "r2": 0.859,
+    "spearmanEdge": -0.874,
+    "spearmanFlat": 0.780,
+    "residualTypicalDb": 1.5,
+    "residualWorstDb": 2.8,
+    "unusedFeatures": ["distinctColors", "topColorShare", "darkRatio", "meanLuma"],
+    "unusedReason": "与 PSNR 的 Spearman 均 < 0.2（darkRatio 0.011、meanLuma 0.011），不纳入模型"
+  },
+
+  "budgetScaling": {
+    "dbPerDoubling": 1.1,
+    "measuredRange": [0.73, 1.25],
+    "note": "4 倍图元实测 +1.46 ~ +2.49 dB；取 1.1 dB/倍频程做保守估计"
+  },
+
+  "resolutionGain": {
+    "grid": [
+      { "from": 800, "to": 1600, "shapes": 6000,  "gainDb": [0.25, 1.63] },
+      { "from": 800, "to": 1600, "shapes": 24000, "gainDb": [0.90, 4.38] }
+    ],
+    "note": "分辨率与图元数互补：图元不足时提高分辨率会稀释单图元覆盖度，肉眼反而更差（1600/6k 在盲测中垫底）。"
+  },
+
+  "limits": {
+    "minShapes": 4000,
+    "maxShapes": 200000,
+    "cautionShapes": 5000,
+    "cautionNote": "生产引擎的 ShapeCountCaution=5000 是 UGC 沙箱的历史上限，与本模型的理想预算不是一回事"
+  },
+
+  "samples": [
+    { "id": "m01", "subject": "高饱和平涂群像",      "game": "ZZZ",     "w": 3840, "h": 2160, "edgeDensity": 0.2765, "flatRatio": 0.4082, "distinctColors": 189, "topColorShare": 0.0543, "darkRatio": 0.0516, "meanLuma": 0.6902, "psnr": 25.894, "ssim": 0.8822 },
+    { "id": "m02", "subject": "超密集群像 40+ 角色",  "game": "Genshin", "w": 2276, "h": 1280, "edgeDensity": 0.4613, "flatRatio": 0.1071, "distinctColors": 193, "topColorShare": 0.0169, "darkRatio": 0.1944, "meanLuma": 0.5375, "psnr": 19.666, "ssim": 0.5899 },
+    { "id": "m03", "subject": "灰调街景双人",        "game": "ZZZ",     "w": 2560, "h": 1440, "edgeDensity": 0.3321, "flatRatio": 0.2217, "distinctColors": 273, "topColorShare": 0.0433, "darkRatio": 0.1513, "meanLuma": 0.5716, "psnr": 22.907, "ssim": 0.7343 },
+    { "id": "m04", "subject": "暗调室内",            "game": "ZZZ",     "w": 2560, "h": 1440, "edgeDensity": 0.1572, "flatRatio": 0.3599, "distinctColors": 245, "topColorShare": 0.0254, "darkRatio": 0.5197, "meanLuma": 0.2923, "psnr": 26.558, "ssim": 0.6656 },
+    { "id": "m05", "subject": "白底阵营立绘",        "game": "ZZZ",     "w": 2560, "h": 1440, "edgeDensity": 0.2335, "flatRatio": 0.4883, "distinctColors": 117, "topColorShare": 0.1043, "darkRatio": 0.1622, "meanLuma": 0.6303, "psnr": 23.978, "ssim": 0.8076 },
+    { "id": "m06", "subject": "星穹列车场景 2.17:1",  "game": "HSR",     "w": 1600, "h": 736,  "edgeDensity": 0.1574, "flatRatio": 0.3209, "distinctColors": 180, "topColorShare": 0.0598, "darkRatio": 0.5805, "meanLuma": 0.2675, "psnr": 28.250, "ssim": 0.8278 },
+    { "id": "m07", "subject": "极暗极简太空",        "game": "HSR",     "w": 2560, "h": 1440, "edgeDensity": 0.0650, "flatRatio": 0.7092, "distinctColors": 116, "topColorShare": 0.1023, "darkRatio": 0.8236, "meanLuma": 0.1763, "psnr": 30.902, "ssim": 0.9215 },
+    { "id": "m08", "subject": "角色写实立绘",        "game": "HSR",     "w": 2843, "h": 1600, "edgeDensity": 0.2541, "flatRatio": 0.3889, "distinctColors": 207, "topColorShare": 0.0283, "darkRatio": 0.4744, "meanLuma": 0.3315, "psnr": 25.188, "ssim": 0.8364 },
+    { "id": "m09", "subject": "单人大特写渐变",      "game": "HSR",     "w": 3840, "h": 2160, "edgeDensity": 0.2554, "flatRatio": 0.2542, "distinctColors": 319, "topColorShare": 0.0147, "darkRatio": 0.1898, "meanLuma": 0.5242, "psnr": 24.722, "ssim": 0.8110 },
+    { "id": "m10", "subject": "图标网格 大量微小元素", "game": "Genshin", "w": 3156, "h": 1889, "edgeDensity": 0.5466, "flatRatio": 0.0461, "distinctColors": 160, "topColorShare": 0.1228, "darkRatio": 0.0740, "meanLuma": 0.6379, "psnr": 19.124, "ssim": 0.6020 },
+    { "id": "base2", "subject": "白底平涂肖像",      "game": "HI3",     "w": 2560, "h": 1440, "edgeDensity": 0.1110, "flatRatio": 0.6866, "distinctColors": 112, "topColorShare": 0.5523, "darkRatio": 0.0299, "meanLuma": 0.8593, "psnr": 32.110, "ssim": 0.9580 },
+    { "id": "card",  "subject": "全幅插画",          "game": "HI3",     "w": 2560, "h": 1440, "edgeDensity": 0.1788, "flatRatio": 0.3556, "distinctColors": 312, "topColorShare": 0.0342, "darkRatio": 0.0023, "meanLuma": 0.7336, "psnr": 28.920, "ssim": 0.9240 },
+    { "id": "wall",  "subject": "8K 暗底壁纸",       "game": "HI3",     "w": 7732, "h": 4856, "edgeDensity": 0.2528, "flatRatio": 0.2494, "distinctColors": 153, "topColorShare": 0.0848, "darkRatio": 0.6484, "meanLuma": 0.2337, "psnr": 23.250, "ssim": 0.7342 }
+  ]
+}

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>新功能 - GE-IMG Tool</title>
+<style>
+  body {
+    background: #14161a;
+    color: #e8eaed;
+    font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+    margin: 0;
+    padding: 18px 20px;
+  }
+  .title { font-size: 20px; font-weight: bold; color: #ffffff; margin-bottom: 4px; }
+  .subtitle { font-size: 11px; color: #9aa0a6; margin-bottom: 16px; }
+
+  /* 卡片 */
+  .card {
+    background: #1c1f24;
+    border: 1px solid #2a2e35;
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin-bottom: 10px;
+  }
+  .row { overflow: hidden; }
+  .icon {
+    width: 32px; height: 32px; line-height: 32px;
+    text-align: center;
+    border-radius: 8px;
+    font-weight: bold; font-size: 15px;
+    float: left;
+    margin-right: 12px;
+    -webkit-user-select: none; user-select: none;
+  }
+  .txt { margin-left: 44px; }
+  h3 { margin: 0 0 4px; font-size: 13px; color: #ffffff; }
+  p  { margin: 0; font-size: 11px; color: #9aa0a6; line-height: 1.6; }
+
+  /* ===== 图标配色样式（可自行增删） ===== */
+  .ok   { background: #1e3a2f; color: #4ade80; }  /* ✓ 成功/已完成 */
+  .warn { background: #3a2f1e; color: #fbbf24; }  /* ! 注意/提醒 */
+  .info { background: #1e2f3a; color: #60a5fa; }  /* ℹ 信息 */
+  .hot  { background: #3a1e1e; color: #f87171; }  /* ★ 重点/热门 */
+  .spark{ background: #2e1e3a; color: #c084fc; }  /* ⚡ 性能/速度 */
+  .tag  { background: #12303a; color: #22d3ee; }  /* ● 主题/配色 */
+  .flag { background: #1e3a30; color: #34d399; }  /* ▲ 升级/更新 */
+  .star { background: #3a2a1e; color: #fb923c; }  /* ✦ 全新/亮点 */
+</style>
+</head>
+<body>
+
+  <div class="title">欢迎使用 GE-IMG Tool 新版本</div>
+  <div class="subtitle">【编辑工具】在浏览器中预览 / 增删条目，编辑完成后把本文件发给开发同步到应用</div>
+
+  <!-- ===== 以下每一条是一个卡片，复制整块即可新增条目 =====
+       icon 的 class 可换：ok / warn / info / hot / spark / tag / flag / star
+       图标字符可换：✓ ! ★ ● ▲ ⚡ ℹ ✦ ... -->
+  <div class="card"><div class="row">
+    <div class="icon hot">★</div>
+    <div class="txt"><h3>AI 在处理哪张图，界面就显示哪张图</h3><p>右侧预览改成跟着 AI 当前会话走（每条命令刷新一次指针）：加了图就会切过去，不必等到开始拟合；拟合过程中每约 1.5 秒刷新一张当前结果。以前只在 AI 调 <code>ai.begin</code> 的那一刻拍一次快照——那时通常还没加图，于是进度在涨、画面却停在别的图上。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon hot">★</div>
+    <div class="txt"><h3>长时间拟合会自动打开界面</h3><p><code>fit start</code> / <code>fit resume</code> / <code>region fit</code> 开跑前，如果这台机器上还没有工具窗口，就自动把它拉起来——不再有"跑了几十分钟、屏幕上什么都没有"。批处理想关掉：加 <code>--no-gui</code>，或设环境变量 <code>GEIMG_NO_AUTO_GUI=1</code>。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon ok">✓</div>
+    <div class="txt"><h3>换图后不再残留上一张的拟合结果</h3><p>重新 <code>image add</code> 时，旧的结果图（<code>result.png</code>）还在原地、时间戳也没变，以前会继续显示上一张图的结果。现在按"结果图比源图旧就不显示"处理，此时右侧显示的是 AI 的源图。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon star">✦</div>
+    <div class="txt"><h3>全新的现代化界面</h3><p>从 WinForms 全面重构为 WPF 扁平化卡片式界面，布局更清晰、动效更流畅。</p></div>
+  </div></div>
+  
+  <div class="card"><div class="row">
+    <div class="icon star">✦</div>
+    <div class="txt"><h3>云端设置同步</h3><p>拟合参数、外观等设置可按分类上传 / 下载到云端，跨设备同步。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon star">✦</div>
+    <div class="txt"><h3>深浅主题一键切换</h3><p>深色 / 浅色主题自由切换，贴合不同使用环境。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon star">✦</div>
+    <div class="txt"><h3>8 种强调色自由更换</h3><p>运行时即时生效，无需重启应用。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon star">✦</div>
+    <div class="txt"><h3>公告中心</h3><p>查看服务器公告，一目了然。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon star">✦</div>
+    <div class="txt"><h3>黑色内容可以被拟合</h3><p>拟合过程中周期性切换黑底 / 白底，深色区和浅色区都能被覆盖。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon star">✦</div>
+    <div class="txt"><h3>新增撤销/重做功能</h3><p>用户可以在拟合的不同阶段进行撤销/重做的操作。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon star">✦</div>
+    <div class="txt"><h3>重做图形数量逻辑</h3><p>用户可以更加直观的设定最终的目标图形数量。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon star">✦</div>
+    <div class="txt"><h3>自定义输入图像分辨率</h3><p>通过百分比滑块控制拟合分辨率：100% 为原始尺寸（细节更多但更慢），低百分比更快。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon info">ℹ</div>
+    <div class="txt"><h3>多服务器保障</h3><p>软件会自动拉取可用的服务器地址，进行自动连接，减少因网络问题导致的无法使用。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon info">ℹ</div>
+    <div class="txt"><h3>旧版本客户端兼容</h3><p>虽然对服务器进行了底层升级，但依然保证旧版本客户端的使用。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon warn">!</div>
+    <div class="txt"><h3>初次拟合可能变慢</h3><p>由于更新了支持黑色内容的新拟合算法，可能导致初次拟合时的卡顿。</p></div>
+  </div></div>
+
+  <div class="card"><div class="row">
+    <div class="icon warn">!</div>
+    <div class="txt"><h3>拟合时间可能延长</h3><p>虽然想办法进行了很多优化，但仍然可能出现消耗时间增加的情况。</p></div>
+  </div></div>
+</body>
+</html>
