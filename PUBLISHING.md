@@ -67,7 +67,7 @@
 | 项 | 现状 | 怎么办 |
 |---|---|---|
 | **许可证** | ✅ **已选定 MIT**（2026-11）；`LICENSE` 已是 MIT 正文，根 README 与 app README 的「许可」节已同步 | 无需再动 |
-| **安全邮箱** | `SECURITY.md` 里是 `<在这里填你的安全邮箱>` | 填真实邮箱；或改成「用 GitHub Security → Report a vulnerability」并删掉邮件那行 |
+| **安全邮箱** | ✅ 已填 `geimg-security@lumkfs.cn`（2026-12）；源码与发布树两份 SECURITY.md 都改了 | 无需再动 |
 | **公开仓库名** | 私有仓库的 `official-release.yml` 里 `PUBLIC_REPO: your-name/GE-IMG-Tool` 是占位符 | 改成真实的 `owner/repo`；同时要配 `SOURCE_TOKEN` secret |
 
 ---
@@ -200,6 +200,6 @@ robocopy "$src\LPGS.Abstractions" "$dst\LPGS.Abstractions" /E /XD bin obj
 
 | 项 | 位置 |
 |---|---|
-| 安全邮箱占位 | `SECURITY.md` |
+| ~~安全邮箱占位~~ | ✅ 已填 `geimg-security@lumkfs.cn` |
 | `PUBLIC_REPO` 占位 | 私有仓库 `official-release.yml` |
 | 首次 `git init` + `push` + 打 `v1.3.0` tag | 由你来做 |

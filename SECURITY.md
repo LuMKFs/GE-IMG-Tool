@@ -4,7 +4,7 @@
 
 请不要开公开 issue。用下面任一方式私下说明，我会尽快回复：
 
-- 邮件：`<TODO 待填：你的安全邮箱（见 PUBLISHING.md §3）>`
+- 邮件：`geimg-security@lumkfs.cn`   <!-- secret-scan: allow 公开的安全联系邮箱 -->
 - 或仓库的 Security → Report a vulnerability（GitHub 私密上报）
 
 请附：复现步骤、影响范围、你希望的署名方式。
