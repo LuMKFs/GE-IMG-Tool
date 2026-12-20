@@ -8,10 +8,10 @@
     <Nullable>enable</Nullable>
     <AssemblyName>GE_IMG_Tool</AssemblyName>
     <RootNamespace>GE_IMG_Tool</RootNamespace>
-    <Version>1.3.0</Version>
+    <Version>1.3.1</Version>
     <!-- 显示给用户与上报给服务端的版本号在 App.Version；这里给程序集用数字版本。
          Fluent 移植分支对外版本为 1.3.0beta（程序集版本必须是四段数字，故仍保留 1.3.0）。 -->
-    <InformationalVersion>1.3.0beta</InformationalVersion>
+    <InformationalVersion>1.3.1beta</InformationalVersion>
     <Authors>GIA Editor Team</Authors>
     <Product>GE-IMG Tool</Product>
     <Description>轻量化图像拟合工具 (WPF 版)</Description>

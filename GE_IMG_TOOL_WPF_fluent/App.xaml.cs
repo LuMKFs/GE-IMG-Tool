@@ -36,7 +36,7 @@ public partial class App : Application
     }
 
     /// <summary>显示给用户的版本号（主界面左上角）。</summary>
-    public static string Version => "1.3.0beta";
+    public static string Version => "1.3.1beta";
     public static string EvtSubVersion => "29";
     public static string EvtBuildTime => "2026-09-21";
     public static string EvtChangeLog => "Fluent 界面移植：自实现主题层；深/浅色即时切换并默认跟随系统；主题色可跟随 Windows；保留 8 色自定义强调色";
