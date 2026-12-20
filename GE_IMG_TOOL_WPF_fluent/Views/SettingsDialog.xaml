@@ -341,7 +341,7 @@
                         <StackPanel Margin="8,6">
                             <TextBlock Text="{Binding PatchStatus}" FontSize="12" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
-                            <TextBlock Text="补丁只装到本机用户目录（%LOCALAPPDATA%\GE_IMG_Tool\plugins），不会上传任何东西。"
+                            <TextBlock Text="补丁只装到本机（优先 %LOCALAPPDATA%\GE_IMG_Tool\plugins，写不进时放 exe 同目录），不会上传任何东西。"
                                        FontSize="11" TextWrapping="Wrap" Margin="0,6,0,8"
                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <StackPanel Orientation="Horizontal">

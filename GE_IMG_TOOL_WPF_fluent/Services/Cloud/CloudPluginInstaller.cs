@@ -37,9 +37,40 @@ public sealed class PluginInstallResult
 /// </summary>
 public static class CloudPluginInstaller
 {
-    /// <summary>补丁默认安装目录：%LOCALAPPDATA%\GE_IMG_Tool\plugins。</summary>
-    public static string InstallDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GE_IMG_Tool", "plugins");
+    /// <summary>
+    /// 补丁安装目录。优先 <c>%LOCALAPPDATA%\GE_IMG_Tool\plugins</c>（程序装在 Program Files 时 exe 旁写不进）；
+    /// **写不进就退到 exe 同目录**——加载器（CloudPluginHost.ResolvePluginPath）第一顺位就找 exe 旁的。
+    /// 用实写探针判定，不靠猜权限（本机 %LOCALAPPDATA% 对程序就是不可写的）。
+    /// </summary>
+    public static string InstallDirectory
+    {
+        get
+        {
+            var user = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GE_IMG_Tool", "plugins");
+            if (CanWriteDir(user)) return user;
+            var exeDir = AppContext.BaseDirectory;
+            if (CanWriteDir(exeDir)) return exeDir;
+            return user;   // 两处都不行 → 原样返回，让调用点照旧报错
+        }
+    }
+
+    /// <summary>实写一个探针文件判定目录是否可写（会按需创建目录）。</summary>
+    private static bool CanWriteDir(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var probe = Path.Combine(dir, $".geimg-probe-{Guid.NewGuid():N}");
+            using (var fs = File.Create(probe)) fs.WriteByte(0);
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     /// <summary>已安装补丁的完整路径（不管存在与否）。</summary>
     public static string InstalledPath =>
@@ -112,7 +143,7 @@ public static class CloudPluginInstaller
             }
             catch (UnauthorizedAccessException)
             {
-                return Fail($"没有写入权限：{InstallDirectory}\n" +
+                return Fail($"没有写入权限（用户目录和 exe 目录都试过）：{InstallDirectory}\n" +
                             "如果程序装在受保护目录，请把补丁放到 exe 同目录，或联系管理员。");
             }
         }
@@ -164,7 +195,8 @@ public static class CloudPluginInstaller
             return Fail("下载地址必须是 HTTPS。");
         }
 
-        var temp = Path.Combine(Path.GetTempPath(), $"geimg-cloud-{Guid.NewGuid():N}.dll");
+        // %TEMP% 在部分机器上对程序不可写（本机就是：Access denied）→ 先实写探针挑一个能写的目录。
+        var temp = Path.Combine(PickScratchDir(), $"geimg-cloud-{Guid.NewGuid():N}.dll");
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
@@ -216,6 +248,25 @@ public static class CloudPluginInstaller
         }
     }
 
+    /// <summary>
+    /// 挑一个当前进程真能写的目录来放临时文件。
+    /// 本机实测：%TEMP%（= %LOCALAPPDATA%\Temp）对程序不可写，直接写会抛
+    /// UnauthorizedAccessException（和 Step3ViewModel 那次是同一个坑）。
+    /// 顺序：exe 目录 → %LOCALAPPDATA%\GE_IMG_Tool → %TEMP%，用探针实写验证，不靠猜权限。
+    /// </summary>
+    private static string PickScratchDir()
+    {
+        foreach (var dir in new[]
+        {
+            AppContext.BaseDirectory,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GE_IMG_Tool"),
+            Path.GetTempPath(),
+        })
+        {
+            if (CanWriteDir(dir)) return dir;
+        }
+        return Path.GetTempPath();
+    }
     /// <summary>删除已安装的补丁（下次启动回到离线；当前进程已加载的仍在内存里）。</summary>
     public static bool Uninstall(out string message)
     {
