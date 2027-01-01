@@ -23,6 +23,7 @@ public sealed class ExportWizardResult
     public int AssetId { get; set; } = 100002;
     public string PackMode { get; set; } = "inline";
     public bool FullDataset { get; set; } = true;
+    public bool PreciseGeometry { get; set; } = true;
 }
 
 /// <summary>
@@ -39,11 +40,14 @@ public partial class ExportWizardDialog : Window
 
     private readonly int _shapeCount;
     private readonly bool _cloudAvailable;
+    private sealed record SizePreview(GpssOptions Grid, PackStats Pack);
+    private SizePreview? _compact, _detail;
 
     public ExportWizardResult Result { get; } = new();
 
     public ExportWizardDialog(int shapeCount, bool cloudAvailable,
-        string defaultFileName, int prefabId, int assetId, string packMode, bool fullDataset)
+        string defaultFileName, int prefabId, int assetId, string packMode, bool fullDataset,
+        bool preciseGeometry = true, IReadOnlyList<Dictionary<string, object?>>? entries = null)
     {
         InitializeComponent();
         _shapeCount = shapeCount;
@@ -60,6 +64,8 @@ public partial class ExportWizardDialog : Window
         if (string.Equals(packMode, "external", StringComparison.OrdinalIgnoreCase)) packMode = "inline";
         Result.PackMode = packMode;
         Result.FullDataset = fullDataset;
+        ChkPrecision.IsChecked = Result.PreciseGeometry = preciseGeometry;
+        if (entries != null) Loaded += async (_, _) => await MeasureAsync(entries);
 
         ClampToWorkArea();
         BuildGiaCard();
@@ -93,11 +99,44 @@ public partial class ExportWizardDialog : Window
     }
 
     // ── 第 3 步：三种压缩的体积柱状图 ──────────────────────────
+    private async Task MeasureAsync(IReadOnlyList<Dictionary<string, object?>> entries)
+    {
+        try
+        {
+            (_compact, _detail) = await Task.Run(() =>
+            {
+                var shapes = GpssEncoder.FromEntries(entries);
+                int plain = LuaPackWriter.LegacyCharCount(entries);
+                SizePreview Measure(bool precise)
+                {
+                    var grid = GpssEncoder.GeometryOptions(shapes, precise);
+                    var bytes = GpssEncoder.Encode(shapes, grid);
+                    int characters = GpssEncoder.ToBase85(bytes).Length;
+                    return new SizePreview(grid, new PackStats(shapes.Count, bytes.Length, characters, plain));
+                }
+                return (Measure(false), Measure(true));
+            });
+            BuildPackCards(Result.PackMode);
+        }
+        catch (Exception ex)
+        {
+            LblPrecision.Text = $"无法预估精度和体积。{ex.Message}";
+        }
+    }
+
+    private void OnPrecisionChanged(object sender, RoutedEventArgs e)
+    {
+        Result.PreciseGeometry = ChkPrecision.IsChecked == true;
+        BuildPackCards(Result.PackMode);
+    }
+
     private void BuildPackCards(string current)
     {
         int n = Math.Max(1, _shapeCount);
-        double plain = PipelineChars + LegacyPerShape * n;
-        double packed = PipelineChars + PackedPerShape * n;
+        var estimate = Result.PreciseGeometry ? _detail : _compact;
+        double plain = PipelineChars + (estimate?.Pack.LegacyChars ?? (LegacyPerShape * n));
+        // Quotes, commas and line breaks add a little overhead to the base85 table.
+        double packed = PipelineChars + (estimate == null ? PackedPerShape * n : 1.06 * estimate.Pack.Chars);
         double inline = packed + LuaPackWriter.InlineDecoderBytes;
         double external = packed;
         double max = Math.Max(plain, Math.Max(inline, external));
@@ -117,14 +156,12 @@ public partial class ExportWizardDialog : Window
             : $"{K(inline)} 字符 · 反而多 {K(-(plain - inline))}";
 
 
-        var st = new PackStats(n, 0, (int)(LuaPackWriter.PackedCharsPerShape * n),
+        var st = estimate?.Pack ?? new PackStats(n, 0, (int)(LuaPackWriter.PackedCharsPerShape * n),
             (int)(LuaPackWriter.LegacyCharsPerShape * n));
-        int net = LuaPackWriter.InlineNetSaving(st);
         bool worth = LuaPackWriter.ShouldUseInline(st);
         LblPackAdvice.Text = worth
-            ? $"按 {n} 个图元算：GPSS 比原始明文省 {K(plain - inline)} 字符，扣掉解码器后净省 {net:N0} 字符 —— 建议用 GPSS。"
-            : $"只有 {n} 个图元：GPSS 会净亏 {-net:N0} 字符（解码器比省下的数据还大），建议用「原始明文」。"
-              + $"约需 {LuaPackWriter.InlineCrossoverShapes()} 个图元才划算。";
+            ? $"按 {n:N0} 个图元估算，内联 GPSS 可节省约 {K(plain - inline)} 字符。"
+            : "当前内联压缩的收益较小。导出时将按实际字符数决定是否改用明文。";
         LblPackAdvice.Foreground = (Brush)FindResource(worth ? "TextSecondaryBrush" : "TextTertiaryBrush");
 
         SelectPackCard(current);
@@ -136,6 +173,12 @@ public partial class ExportWizardDialog : Window
         Highlight(CardOff, mode == "off");
         Highlight(CardInline, mode != "off");
         Result.PackMode = mode;
+        ChkPrecision.IsEnabled = mode != "off";
+        var choice = Result.PreciseGeometry ? _detail : _compact;
+        LblPrecision.Text = mode == "off" ? "明文保留两位小数，精度开关仅适用于 GPSS。"
+            : choice == null || _compact == null || _detail == null ? "细线模式适合眼睛、发梢和轮廓，取消勾选可减小脚本。"
+            : $"位置步长 {choice.Grid.QPos:G} 像素，尺寸步长 {choice.Grid.QSize:G} 像素。"
+              + $"数据部分共 {choice.Pack.Chars:N0} 字符，细线与紧凑相差 {Math.Abs(_detail.Pack.Chars - _compact.Pack.Chars):N0} 字符。";
     }
 
     /// <summary>
@@ -281,6 +324,7 @@ public partial class ExportWizardDialog : Window
         Result.PrefabId = int.TryParse(TxtPrefabId.Text?.Trim(), out var pid) ? pid : 0;
         Result.AssetId = int.TryParse(TxtAssetId.Text?.Trim(), out var aid) ? aid : 100002;
         Result.FullDataset = ChkFull.IsChecked == true;
+        Result.PreciseGeometry = ChkPrecision.IsChecked == true;
         DialogResult = true;
     }
 }

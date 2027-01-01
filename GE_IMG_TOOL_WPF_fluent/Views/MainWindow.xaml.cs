@@ -42,6 +42,7 @@ public partial class MainWindow : Window
 
         Loaded += OnLoaded;
         _vm.Step3.RequestRoiSelection += () => Preview.IsSelectingRoi = true;
+        _vm.Step3.SelectionChanged += () => Preview.InvalidateVisual();
         _vm.Step3.RequestOpenAdvanced += OnOpenAdvanced;
         Controls.Toast.Initialize(ToastContainer);
 
@@ -64,7 +65,7 @@ public partial class MainWindow : Window
         // 优化完成不弹"拟合完成"通知（Step3 VM 已自行刷新统计与预览）
 
         // 版本水印
-        EvtWatermark.Text = $"v{App.Version}.{App.EvtSubVersion}  {App.EvtBuildTime}";
+        EvtWatermark.Text = $"v{App.Version}";
     }
 
     private bool OnOpenAdvanced(FittingSettings settings)
@@ -170,7 +171,7 @@ public partial class MainWindow : Window
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GE_IMG_Tool");
             string flag = System.IO.Path.Combine(dir, "whatsnew.cfg");
             if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
-            if (!System.IO.File.Exists(flag))
+            if (!System.IO.File.Exists(flag) || System.IO.File.ReadAllText(flag).Trim() != App.Version)
             {
                 System.IO.File.WriteAllText(flag, App.Version);
                 OpenWhatNew();
@@ -356,6 +357,7 @@ public partial class MainWindow : Window
 
     private void OnRoiSelected(Rectangle roi)
     {
+        _vm.Step3.NotifySelection();
         CanvasStatus.Text = $"已框选: ({roi.X}, {roi.Y}) {roi.Width}×{roi.Height}";
         Toast.Show($"已框选区域 {roi.Width}×{roi.Height}", Toast.ToastType.Success);
     }

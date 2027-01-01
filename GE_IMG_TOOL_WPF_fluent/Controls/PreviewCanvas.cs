@@ -110,8 +110,6 @@ public class PreviewCanvas : FrameworkElement
     // 缓存的 BitmapSource（避免每帧转换）
     private System.Windows.Media.ImageSource? _cachedSourceSrc;
     private Bitmap? _cachedSourceBmp;
-    private System.Windows.Media.ImageSource? _cachedResultSrc;
-    private Bitmap? _cachedResultBmp;
 
     // 背景参考图
     private Bitmap? _backgroundImage;
@@ -239,11 +237,24 @@ public class PreviewCanvas : FrameworkElement
     private RectF GetImageDestRect(int imgW, int imgH, double clientW, double clientH)
     {
         var engine = Engine;
-        int origW = engine != null && engine.OriginalWidth > 0 ? engine.OriginalWidth : imgW;
-        int origH = engine != null && engine.OriginalHeight > 0 ? engine.OriginalHeight : imgH;
-        int pad = engine?.EdgePadding ?? 0;
+        if (engine?.HasImage == true)
+        {
+            // The original bitmap is unscaled and unpadded. Base the shared viewport
+            // on the fitted canvas even before the first result has been produced.
+            return GetDestRectCore(engine.OriginalWidth, engine.OriginalHeight, engine.ImageWidth,
+                engine.ImageHeight, engine.EdgePadding, useEngineScale: true, clientW, clientH);
+        }
 
-        return GetDestRectCore(origW, origH, imgW, imgH, pad, useEngineScale: true, clientW, clientH);
+        return GetDestRectCore(imgW, imgH, imgW, imgH, 0, useEngineScale: false, clientW, clientH);
+    }
+
+    private Rect DrawBounds(RectF canvas, bool source)
+    {
+        var rect = new Rect(canvas.X, canvas.Y, canvas.Width, canvas.Height);
+        if (source && Engine is { HasImage: true, EdgePadding: > 0 } engine)
+            rect.Inflate(-canvas.Width * engine.EdgePadding / engine.ImageWidth,
+                -canvas.Height * engine.EdgePadding / engine.ImageHeight);
+        return rect;
     }
 
     /// <summary>
@@ -436,7 +447,7 @@ public class PreviewCanvas : FrameworkElement
         var src = GetCachedSource(img);
         if (src != null)
         {
-            dc.DrawImage(src, new Rect(destRect.X, destRect.Y, destRect.Width, destRect.Height));
+            dc.DrawImage(src, DrawBounds(destRect, img == SourceImage));
         }
     }
 
@@ -454,7 +465,7 @@ public class PreviewCanvas : FrameworkElement
             if (src != null)
             {
                 dc.PushClip(new RectangleGeometry(new Rect(0, 0, splitX, clientH)));
-                dc.DrawImage(src, new Rect(destRect.X, destRect.Y, destRect.Width, destRect.Height));
+                dc.DrawImage(src, DrawBounds(destRect, true));
                 dc.Pop();
             }
         }
@@ -551,18 +562,12 @@ public class PreviewCanvas : FrameworkElement
                 if (refImg != null)
                 {
                     var destRect = GetImageDestRect(refImg.Width, refImg.Height, ActualWidth, ActualHeight);
-                    int origW = Engine.OriginalWidth;
-                    int origH = Engine.OriginalHeight;
-                    int pad = Engine.EdgePadding;
-                    float pxScale = destRect.Width / (origW + 2f * pad);
-                    float contentX = destRect.X + pad * pxScale;
-                    float contentY = destRect.Y + pad * pxScale;
-                    float contentW = origW * pxScale;
-                    float contentH = origH * pxScale;
-                    double sx = contentX + (float)roi.X / origW * contentW;
-                    double sy = contentY + (float)roi.Y / origH * contentH;
-                    double sw = (float)roi.Width / origW * contentW;
-                    double sh = (float)roi.Height / origH * contentH;
+                    float scaleX = destRect.Width / Math.Max(1, Engine.ImageWidth);
+                    float scaleY = destRect.Height / Math.Max(1, Engine.ImageHeight);
+                    double sx = destRect.X + roi.X * scaleX;
+                    double sy = destRect.Y + roi.Y * scaleY;
+                    double sw = roi.Width * scaleX;
+                    double sh = roi.Height * scaleY;
 
                     var color = Engine.InPrecisionMode
                         ? ThemeColors.WithAlpha(ThemeColors.Accent, 25)

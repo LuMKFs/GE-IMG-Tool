@@ -28,7 +28,7 @@ internal sealed class CliInvocation
         // T0-6 起（数据集导出）：
         "prefab-id", "asset-id", "container", "budget", "strategy", "alpha-max",
         // GPSS 数据落地方式：off | inline | external
-        "pack",
+        "pack", "pack-quality",
         "version-min", "version-max", "caveat", "caveat-source", "fail-step",
         "reason", "category",
     };

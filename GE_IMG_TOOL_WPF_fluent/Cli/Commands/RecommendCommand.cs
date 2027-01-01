@@ -28,45 +28,18 @@ internal static class RecommendCommand
         c.EnsureNoExtraArgs();
 
         var input = c.Invocation.Opt("input");
+        string path = input == null ? c.Store.SourceFileOf(c.Session.Name) : Path.GetFullPath(input);
+        if (!File.Exists(path))
+            throw input == null ? CliFailureException.NotAvailable("会话里没有源图，无法分析",
+                "先 image add <路径>，或直接用 --input <路径> 分析任意图片")
+                : CliFailureException.Usage($"找不到文件: {path}");
         Bitmap bmp;
-
-        if (true)
+        try { bmp = new Bitmap(path); }
+        catch (Exception ex)
         {
-            if (input != null)
-            {
-                var path = Path.GetFullPath(input);
-                if (!File.Exists(path))
-                    throw CliFailureException.Usage($"找不到文件: {path}");
-                try
-                {
-                    bmp = new Bitmap(path);
-                }
-                catch (Exception ex)
-                {
-                    throw new CliFailureException(ExitCode.Failed, $"无法解码图片: {ex.Message}");
-                }
-            }
-            else
-            {
-                var stored = c.Store.SourceFileOf(c.Session.Name);
-                if (!File.Exists(stored))
-                    throw CliFailureException.NotAvailable("会话里没有源图，无法分析",
-                        "先 image add <路径>，或直接用 --input <路径> 分析任意图片");
-                try
-                {
-                    bmp = new Bitmap(stored);
-                }
-                catch (Exception ex)
-                {
-                    throw new CliFailureException(ExitCode.Failed, $"无法解码源图: {ex.Message}");
-                }
-            }
-
-            using (bmp)
-            {
-                return Build(c, bmp);
-            }
+            throw new CliFailureException(ExitCode.Failed, $"无法解码图片: {ex.Message}");
         }
+        using (bmp) return Build(bmp);
     }
 
     // ── 候选区域：按"边缘密度热点"挑，给出现成坐标与命令 ──
@@ -250,11 +223,13 @@ internal static class RecommendCommand
         return result;
     }
 
-    private static object? Build(CliContext c, Bitmap bmp)
+    private static object Build(Bitmap bmp)
     {
-        var stats = ImageStats.Analyze(bmp, c.Engine.Settings.AlphaThreshold);
-        var fit = FittingEngine.ComputeFitSize(stats.Width, stats.Height,
-            new FittingSettings { MaxDim = 0 });   // 以"不缩放"为参照看原图尺寸
+        // Keep faint outlines in the content statistics and detect partial alpha separately.
+        var stats = ImageStats.Analyze(bmp, 1);
+        var (transparentMode, alphaRatio) = AlphaProbe.Analyze(bmp, 255);
+        bool classic = Services.Lpgs.LpgsFitBridge.UsesLegacyLpgs;
+        string kernel = classic ? "hard" : "aa";
 
         // ── 分类（阈值全部写在输出里，便于 agent 判断是否同意）──
         // 分类只用**两个稳健信号**：
@@ -296,35 +271,17 @@ internal static class RecommendCommand
                      + $"边缘密度 {stats.EdgeDensity:P0}——介于纯平涂与照片之间。";
         }
 
-        // ── 模式 ──
-        bool transparentMode = stats.HasAlpha && stats.TransparentRatio >= 0.02;
-        // 有透明通道就必须用透明底，理由不是"省图元"，而是**只有它能让黑色内容被画出来**：
-        // 标准模式下透明区在目标里是黑色，算法会为了匹配它把画布涂满黑，
-        // 于是黑色内容落在黑底上 → 误差为 0 → 永远不会被画成图元（logo 实测：黑字整个消失）。
-        // 实测还发现它会把白画布也涂黑，所以"设个白底"救不了。
         var mode = new Dictionary<string, object?>
         {
             ["value"] = transparentMode ? "transparent" : "standard",
             ["reason"] = transparentMode
-                ? $"有 {stats.TransparentRatio:P1} 的透明像素。**必须**用透明底——"
-                  + "标准模式会把透明区当黑色内容去匹配，结果把画布涂黑，黑色内容因此永远不会被画成图元"
-                : (stats.HasAlpha
-                    ? "虽然有 alpha 通道，但透明像素不足 2%（基本是不透明图）——用标准拟合"
-                    : "没有透明通道——透明底模式是给已抠好的透明 PNG 用的，这里用标准拟合"),
+                ? $"原图中有 {alphaRatio:P2} 的像素带透明度。保留透明度以检查轮廓、投影与外发光。"
+                : "未检测到透明像素，建议标准拟合。",
         };
-
-        if (transparentMode && stats.VisibleRatio < 0.35)
+        if (transparentMode && stats.VisibleRatio < .35)
         {
-            mode["warning"] = $"这张图只有 {stats.VisibleRatio:P0} 的像素是可见内容（其余透明），"
-                + "属于稀疏内容。实测这种内容在透明底模式下会明显变慢（同一张图 200 图元，"
-                + "标准模式 3~4 秒跑完、透明底 60 秒只到 145 个）。根因已定位："
-                + "拟合主循环把「每帧尝试多少步」当成进度，而透明底模式下绝大多数候选"
-                + "因误差口径不一致而「无增益」，被否决的步照样吃掉每帧的额度，"
-                + "时间被固定帧延迟放大几十倍。**修复方案已量测（1.8 秒跑满、rmse 10.4）"
-                + "但尚未合入**，属于引擎核心改动。当前缓解："
-                + "① 提高 max-dim（让细内容在拟合分辨率下更粗）；"
-                + "② 目标图元数给足、别用超时截断；③ 用 region fit 把预算集中到内容上";
-            mode["warning_kind"] = "sparse_content_slow_transparent_mode";
+            mode["warning"] = $"可见像素仅占 {stats.VisibleRatio:P1}。请放大主体，在黑白底分别检查细线与透明边缘。";
+            mode["warning_kind"] = "sparse_content_check_visible_regions";
         }
 
         // ── 拟合分辨率：按 §9.2"最细特征在拟合分辨率下 ≥2-3px"──
@@ -356,74 +313,37 @@ internal static class RecommendCommand
             // 所以这里改成"见测量就把基线调大"反而会过头（会推到 1700）。见 §9.10。
             _ => 800,
         };
-        double resFactor = Math.Clamp(fitSize.ScaledWidth / 600.0, 0.6, 2.5);
+        int fitLongEdge = Math.Max(fitSize.ScaledWidth, fitSize.ScaledHeight);
+        double resFactor = Math.Clamp(fitLongEdge / 600.0, 0.6, 2.5);
         int recommendedShapes = (int)Math.Round(baseShapes * resFactor / 50.0) * 50;
-
         var shapes = new Dictionary<string, object?>
         {
             ["value"] = recommendedShapes,
-            ["reason"] = $"类别基线 {baseShapes}（{classLabel}）× 分辨率系数 {resFactor:F2}"
-                       + $"（拟合长边 {fitSize.ScaledWidth}px / 600px）",
-            ["note"] = "这是**起点**，不是终点。立绘（919×1080、52.7% 透明、边缘感知）实测档位："
-                       + "300 = 只立住剪影、800 = 结构可用但脸和发丝还糊、1200 = 内部细节追平"
-                       + "「不开边缘感知」的水平。花的是时间（1200 约 100 秒，300 约 22 秒），所以要按用途取："
-                       + "只要剪影可用就 800 起；要合成特写就 1200 起，或跑完 800 后用区域再拟合（见 region_plan）",
+            ["reason"] = $"类别基线 {baseShapes}（{classLabel}）× 分辨率系数 {resFactor:F2}（拟合长边 {fitLongEdge}px）。",
+            ["note"] = "先看结构和主要轮廓，再看眼睛、饰品或文字。细节不足时提高预算或指定区域。",
         };
-
-        // ── 开关 ──
-        bool edgeAware = transparentMode && stats.EdgeDensity >= 0.10;
+        bool edgeAware = transparentMode;
         var edgeAwareEntry = new Dictionary<string, object?>
         {
             ["value"] = edgeAware ? "on" : "off",
-            ["reason"] = edgeAware
-                ? "透明底 + 边缘较多时，边缘感知能避免图元跨出边界，值得开"
-                : (transparentMode ? "边缘不多，开它的收益有限" : "标准拟合模式下它不适用"),
-            ["cost"] = edgeAware
-                ? "开了之后候选尺寸受边界限制，只能用更小的图元——覆盖同样面积需要更多图元"
-                : null,
-            ["tradeoff_measured"] = edgeAware
-                ? "**同图元数对照**（立绘 919×1080、52.7% 透明、800 图元，唯一变量是它）："
-                  + "不开 rmse 30.40、引擎耗时 159 秒、轮廓明显溢出（头顶与右下有大块圆越出剪影）；"
-                  + "开了 rmse 33.20、45 秒、紧贴剪影无溢出。"
-                  + "即开了之后 rmse 差约 9%，但**快 3.5 倍**（被否决的候选不花评估成本），"
-                  + "而且溢出在图元数提高后不会再回来——1200 图元时开了的 rmse 26.93 已经优于"
-                  + "不开的 800（30.40）。立绘要合成到别的背景上，溢出就是可见缺陷，所以**必须开**"
-                : null,
+            ["reason"] = !edgeAware ? "不透明矩形通常不需要额外边距。"
+                : classic ? "经典模式下限制跨透明边缘的候选。"
+                : "四周各留 3% 透明边距，增强对越界图元的惩罚。导出前换底检查轮廓。",
+            ["cost"] = edgeAware ? "拟合画布稍大。优先保留剪影可能减少内部纹理的预算。" : null,
         };
-
-        // 判据是"图里有没有**深色内容**"，不是"背景是不是深色"——这是早先搞错的地方：
-        // 黑白交替要解决的是深色内容在黑画布上不可见（引擎里透明底也是填黑的），
-        // 和有没有背景无关，透明 logo 恰恰是黑字最多的情况。
-        // 加一道分辨率上限：交替会周期性全量重放历史图元，开销随尺寸放大。
-        bool alternateBg = stats.DarkRatio >= 0.25 && fitSize.ScaledWidth <= 900;
+        bool alternateBg = transparentMode;
         var alternateEntry = new Dictionary<string, object?>
         {
             ["value"] = alternateBg ? "on" : "off",
-            ["reason"] = alternateBg
-                ? $"可见像素里有 {stats.DarkRatio:P0} 是深色**内容**——黑画布下这些内容误差为 0、"
-                  + "永远不会被画成图元（logo 实测：黑字整个消失）。黑白交替让深色区与浅色区都被覆盖"
-                : (stats.DarkRatio >= 0.25
-                    ? $"暗像素占 {stats.DarkRatio:P0} 确实偏多，但拟合分辨率 {fitSize.ScaledWidth}px 偏大，"
-                      + "黑白交替的开销随尺寸放大，建议先不开、量测后再决定"
-                    : $"暗像素只占 {stats.DarkRatio:P0}，没有深色盲区问题"),
-            ["cost"] = alternateBg ? "它会周期性全量重放历史图元，是已知的慢路径（§1.2）" : null,
-            ["gate"] = "可见像素中暗像素 ≥25%（有深色内容）且拟合长边 ≤900",
+            ["reason"] = classic ? "经典搜索可以交替使用黑白底来保留深浅线条。"
+                : "透明模式自动在黑白底联合计算颜色与透明度，无需轮流重绘。",
+            ["cost"] = alternateBg && classic ? "经典模式切换背景时会重放图元序列。" : null,
         };
-
-        // ── 预算怎么加更划算：定向 vs 均匀（实测）──
-        // 这是"语义区域驱动预算分配"第一次拿到量化证据：同一块区域，
-        // 定向加 300 个图元的收益是均匀加 400 个的近 5 倍。
         var regionPlan = new Dictionary<string, object?>
         {
-            ["measured"] = "立绘人脸区实测：均匀从 800 加到 1200 图元（+400），该区 pixel_diff 0.0758→0.0676（−11%）；"
-                           + "把人脸登记成区域后只加 300 个图元（region fit face --shapes 1100），"
-                           + "该区 0.0812→0.0401（**−51%**）",
-            ["howto"] = "全局跑到目标 → 看图找出最不满意的**具体区域** → region add 登记（坐标用 image view --grid 读）"
-                        + " → region fit <名> --shapes <更高目标>",
-            ["why"] = "区域拟合把候选**完全限制在 ROI 内**并且用更小的图元（尺寸 ×0.4），"
-                      + "所以同样数量的图元全落在这块上；均匀增加则会按面积铺开，大头花在平色区",
-            ["caution"] = "① 必须在全局跑满之后做（§9.8：全局没立住就做区域会把整体做坏）；"
-                          + "② ROI 要贴紧目标——区域内是均匀采样，框大了会把图元撒到无关处",
+            ["howto"] = "跑完全图，检查预览和误差图。用 region add 登记源图坐标，再 region fit <名> --shapes <更高目标>。",
+            ["why"] = "局部精修将新增中心限制在选框，允许图元边缘越过选框。",
+            ["caution"] = "选择范围尽量贴合目标。增加局部预算时也检查相邻区域是否受影响。",
         };
 
         int candidates = recommendedShapes >= 800 ? 48 : 64;
@@ -442,6 +362,9 @@ internal static class RecommendCommand
             $"fit mode {(transparentMode ? "transparent" : "standard")}",
             $"advanced set max-dim {recommendedMaxDim}",
             $"advanced set candidates {candidates}",
+            $"advanced set edge-aware {(edgeAware ? "on" : "off")}",
+            $"advanced set alternate-bg {(alternateBg ? "on" : "off")}",
+            $"advanced set kernel {kernel}",
             $"fit shapes {recommendedShapes}",
             "fit start --until full --ack-high-res",
             "inspect --out r1 --mode split      # 看图判断，别只看数字",
@@ -453,8 +376,12 @@ internal static class RecommendCommand
             commands.Add($"# 坐标不用自己估：region_candidates 已按边缘密度算好，第一条是 {hotRegions[0]["name"]}");
             commands.Add($"# {(string)hotRegions[0]["command"]!}");
         }
-        if (edgeAware) commands.Insert(3, "advanced set edge-aware on");
-        if (alternateBg) commands.Insert(3, "advanced set alternate-bg on");
+        if (!classic)
+        {
+            commands.Insert(1, "advanced set strategy detail");
+            commands.Insert(2, "advanced set matte continuous");
+            commands.Insert(3, "advanced set refine normal");
+        }
 
         return new Dictionary<string, object?>
         {
@@ -463,8 +390,9 @@ internal static class RecommendCommand
                 ["width"] = stats.Width,
                 ["height"] = stats.Height,
                 ["long_edge"] = stats.LongEdge,
-                ["has_alpha"] = stats.HasAlpha,
-                ["transparent_ratio"] = Math.Round(stats.TransparentRatio, 4),
+                ["has_alpha"] = transparentMode,
+                ["transparent_ratio"] = Math.Round(alphaRatio, 6),
+                ["fully_transparent_ratio"] = Math.Round(stats.TransparentRatio, 6),
                 ["edge_density"] = Math.Round(stats.EdgeDensity, 4),
                 ["flat_ratio"] = Math.Round(stats.FlatRatio, 4),
                 ["distinct_colors"] = stats.DistinctColors,
@@ -484,13 +412,13 @@ internal static class RecommendCommand
                 ["graphic"] = "(edge_density ≥ 0.20 且 distinct_colors ≤ 96) 或 distinct_colors ≤ 32",
                 ["flat"] = "top_color_share ≥ 0.10 且 flat_ratio ≥ 0.35",
                 ["photo"] = "edge_density ≥ 0.08 且 top_color_share < 0.10",
-                ["transparent_mode"] = "has_alpha 且 transparent_ratio ≥ 0.02",
-                ["stats_scope"] = "所有统计只算可见像素（alpha ≥ AlphaThreshold），透明区不计入——"
-                                  + "否则透明区在缓冲里的黑色会把整图带偏成'深色为主'",
+                ["transparent_mode"] = "任意像素 Alpha < 255",
+                ["stats_scope"] = "颜色等统计仅使用 Alpha ≥ 1 的像素，transparent_ratio 计入半透明像素。",
             },
             ["recommend"] = new Dictionary<string, object?>
             {
                 ["mode"] = mode,
+                ["kernel"] = new { value = kernel, reason = classic ? "已加载旧版 LPGS。" : "拟合实心椭圆的像素覆盖率。" },
                 ["max-dim"] = new Dictionary<string, object?>
                 {
                     ["value"] = recommendedMaxDim,
@@ -504,9 +432,8 @@ internal static class RecommendCommand
                 ["alternate-bg"] = alternateEntry,
                 ["bg-color"] = new Dictionary<string, object?>
                 {
-                    ["value"] = "black（保持默认）",
-                    ["reason"] = "透明底模式下透明区不会被涂色，改底色没有意义；"
-                               + "标准模式下透明区会被涂黑，改底色也救不了黑色内容",
+                    ["value"] = transparentMode ? "transparent" : "black",
+                    ["reason"] = "由 fit mode 同步设置。",
                 },
             },
             ["commands"] = commands,
@@ -517,14 +444,9 @@ internal static class RecommendCommand
                 + "它不认语义：脸/五官通常落在里面，但要自己看图确认再决定 kind 叫什么",
             ["caveats"] = new List<string>
             {
-                "这些是**资源规划**建议，不是质量结论——达标与否只看图（原则 E、§5.4）",
-                "起始图元数偏保守：§9.9 实测 400 个对二次元 CG 只是「接近可用」",
-                "先 fit start --until full 把全局跑满，再考虑区域操作；"
-                + "全局没跑满就做区域操作会把整体做坏（§9.8）",
-                "建议数值来自 §9.9 的 5 张 CG 实测 + §9.10 的立绘档位实测，语料扩充后应重新标定",
-                "**别去调 reserve-ratio**：立绘 800 图元下实测 20/35/50 三档 rmse 33.20/32.51/33.35，"
-                + "差异在噪声范围内（±1.3%）。它是为「大图元铺结构 vs 小图元补细节」设计的，"
-                + "但这张图两个阶段都在干活，改分配比例没有净收益。图元总数才是有效旋钮",
+                "起始预算按图像统计估计。细小文字和人脸需要单独放大确认。",
+                "命令示例用于新拟合。切换拟合分辨率会清空当前图元。",
+                "检查透明图时应在黑底、白底和预期使用的背景上分别查看。",
             },
         };
     }

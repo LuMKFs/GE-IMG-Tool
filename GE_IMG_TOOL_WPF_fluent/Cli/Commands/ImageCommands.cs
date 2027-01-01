@@ -35,8 +35,8 @@ internal static class ImageCommands
 
             bmp.Save(storedPath, ImageFormat.Png);
 
-            // 按引擎的透明判定口径实测，供 agent 决定用哪个拟合模式（文档 §9.1）
-            var (hasTransparent, ratio) = AlphaProbe.Analyze(bmp, c.Engine.Settings.AlphaThreshold);
+            // Report any transparency, including soft edges above the cutout threshold.
+            var (hasTransparent, ratio) = AlphaProbe.Analyze(bmp, 255);
 
             info = new SourceImageInfo
             {
@@ -55,6 +55,7 @@ internal static class ImageCommands
             // （界面在改分辨率时做同样的事，见 Step3ViewModel.ReloadSourceImage；
             //   这里提前到换图时做，避免"图换了但进度还挂着"的错配。）
             c.Session.Fitting = new FittingState();
+            c.Store.ClearShapes(c.Session.Name);
 
             return Describe(c, info, ratio);
         }
@@ -167,6 +168,7 @@ internal static class ImageCommands
 
         c.Session.SourceImage = null;
         c.Session.Fitting = new FittingState();
+        c.Store.ClearShapes(c.Session.Name);
 
         return new Dictionary<string, object?>
         {
@@ -178,7 +180,7 @@ internal static class ImageCommands
     /// <summary>组装源图信息。alphaRatio 为 null 表示本次未重新探测。</summary>
     private static Dictionary<string, object?> Describe(CliContext c, SourceImageInfo info, double? alphaRatio)
     {
-        var fit = FittingEngine.ComputeFitSize(info.Width, info.Height, c.Engine.Settings);
+        var fit = FittingEngine.ComputeFitSize(info.Width, info.Height, c.Session.FitSettings);
         int longEdge = Math.Max(info.Width, info.Height);
 
         // 模式建议直接来自文档 §9.1：有透明像素走透明底，否则走标准拟合
@@ -198,7 +200,8 @@ internal static class ImageCommands
             ["fit_resolution_with_padding"] = new[] { fit.Width, fit.Height },
             ["edge_padding"] = fit.EdgePadding,
             ["recommended_mode"] = recommendedMode,
-            ["alpha_threshold"] = c.Engine.Settings.AlphaThreshold,
+            ["alpha_threshold"] = c.Session.FitSettings.AlphaThreshold,
+            ["alpha_probe_below"] = 255,
         };
 
         if (alphaRatio.HasValue)

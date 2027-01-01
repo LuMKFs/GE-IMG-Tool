@@ -36,7 +36,7 @@ public partial class App : Application
     }
 
     /// <summary>显示给用户的版本号（主界面左上角）。</summary>
-    public static string Version => "1.3.2";
+    public static string Version => "1.3.3";
     public static string EvtSubVersion => "29";
     public static string EvtBuildTime => "2026-09-21";
     public static string EvtChangeLog => "Fluent 界面移植：自实现主题层；深/浅色即时切换并默认跟随系统；主题色可跟随 Windows；保留 8 色自定义强调色";
@@ -47,7 +47,7 @@ public partial class App : Application
     private static bool _themeApplied;
 
     /// <summary>当前主题模式（跟随系统 / 浅色 / 深色）。</summary>
-    public static AppThemeMode ThemeMode { get; private set; } = AppThemeMode.System;
+    public new static AppThemeMode ThemeMode { get; private set; } = AppThemeMode.System;
 
     /// <summary>当前实际生效的是不是浅色（跟随系统时由系统决定）。</summary>
     public static bool IsLightTheme { get; private set; }

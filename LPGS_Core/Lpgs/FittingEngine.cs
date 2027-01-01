@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using GE_IMG_Tool.Lpgs.Detail;
 
 namespace GE_IMG_Tool;
 
@@ -21,7 +22,7 @@ internal struct EvalResult
     public double Improvement;
 }
 
-public class FittingEngine : IDisposable
+public partial class FittingEngine : IDisposable
 {
     private Bitmap? _targetImage;
     private Bitmap? _currentImage;
@@ -62,7 +63,7 @@ public class FittingEngine : IDisposable
 
     private static readonly bool FitDebug =
         Environment.GetEnvironmentVariable("GEIMG_FIT_DEBUG") == "1";
-    private long _dbgFrames, _dbgSteps, _dbgTried, _dbgNull, _dbgEvals, _dbgPx;
+    private long _dbgFrames, _dbgSteps, _dbgNull, _dbgEvals, _dbgPx;
     private long _dbgEvalTicks, _dbgEvalEmpty, _dbgEvalNoGain, _dbgHasBestFalse;
     private byte[]? _originalAlpha;
     private float[]? _edgeDistMap;
@@ -137,6 +138,9 @@ public class FittingEngine : IDisposable
         if (_currentImage == null || _currentData == null) return _currentImage;
 
         var bmp = (Bitmap)_currentImage.Clone();
+        // The detail renderer already carries the actual accumulated opacity. Masking
+        // with source alpha would hide leaks and destroy semi-transparent gradients.
+        if (Settings.UseDetail) return bmp;
         var data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
         var bytes = new byte[data.Stride * data.Height];
         Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
@@ -207,35 +211,15 @@ public class FittingEngine : IDisposable
     public Bitmap? RenderShapesOnly()
     {
         if (_currentImage == null) return null;
+        return RenderExportPreview(_currentImage.Size, _appliedShapes);
+    }
 
-        var bmp = new Bitmap(_imgW, _imgH, PixelFormat.Format32bppArgb);
-        using var g = Graphics.FromImage(bmp);
-        g.Clear(Color.Transparent);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-
-        foreach (var shape in _appliedShapes)
-        {
-            int alpha = (int)(shape.A * 255);
-            using var brush = new SolidBrush(Color.FromArgb(alpha, shape.R, shape.G, shape.B));
-
-            var state = g.Save();
-            g.TranslateTransform((float)shape.X, (float)shape.Y);
-            if (Math.Abs(shape.Angle) > 0.001f)
-                g.RotateTransform((float)(shape.Angle * 180.0 / Math.PI));
-
-            if (shape.Type == "circle")
-            {
-                float r = (float)shape.Radius;
-                g.FillEllipse(brush, -r, -r, r * 2, r * 2);
-            }
-            else
-            {
-                float rx = (float)shape.Rx, ry = (float)shape.Ry;
-                g.FillEllipse(brush, -rx, -ry, rx * 2, ry * 2);
-            }
-            g.Restore(state);
-        }
-
+    /// <summary>Draw a snapshot with the antialiased ellipse renderer used by GE-IMG exports.</summary>
+    public static Bitmap RenderExportPreview(Size size, IReadOnlyList<ShapeData> shapes)
+    {
+        var pixels = ExportRaster.Render(size, shapes);
+        var bmp = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
+        BytesToBitmap(pixels, bmp);
         return bmp;
     }
 
@@ -318,8 +302,8 @@ public class FittingEngine : IDisposable
         if (srcWidth > maxDim || srcHeight > maxDim)
             scale = maxDim / (double)Math.Max(srcWidth, srcHeight);
 
-        int scaledW = (int)Math.Round(srcWidth * scale);
-        int scaledH = (int)Math.Round(srcHeight * scale);
+        int scaledW = Math.Max(1, (int)Math.Round(srcWidth * scale));
+        int scaledH = Math.Max(1, (int)Math.Round(srcHeight * scale));
         int edgePadding = settings.EdgeAwareMode ? (int)Math.Ceiling(Math.Max(scaledW, scaledH) * 0.03) : 0;
 
         return new FitSize(scaledW, scaledH, edgePadding, scaledW + edgePadding * 2, scaledH + edgePadding * 2);
@@ -331,13 +315,20 @@ public class FittingEngine : IDisposable
     public void LoadImage(string path)
     {
         using var src = new Bitmap(path);
-        SourcePath = path;
         LoadImage(src);
+        SourcePath = path;
     }
 
     /// <summary>直接喂一张已解码的位图（插件契约走这条，免去临时文件往返）。</summary>
     public void LoadImage(Bitmap src)
     {
+        _cts?.Cancel();
+        _running = _isPaused = _inPrecisionMode = InitialFitCompleted = Converged = NothingToFit = false;
+        _phases = null;
+        _precisionRoi = Rectangle.Empty;
+        SourcePath = null;
+        _detail = null;
+        Settings.ResolveKernel();
         SourceOriginalWidth = src.Width;
         SourceOriginalHeight = src.Height;
 
@@ -359,14 +350,26 @@ public class FittingEngine : IDisposable
             : longEdge <= 1000 ? 250
             : longEdge <= 2000 ? 500 : 800;
 
+        var oldTarget = _targetImage;
+        var oldImage = _currentImage;
         _targetImage = new Bitmap(_imgW, _imgH, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(_targetImage))
         {
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.Clear(Color.Transparent);
-            g.DrawImage(src, _edgePadding, _edgePadding, fit.ScaledWidth, fit.ScaledHeight);
+            if (Settings.UseDetail && (src.Width != fit.ScaledWidth || src.Height != fit.ScaledHeight))
+            {
+                // Avoid blending the outside of an opaque bitmap with transparent black.
+                using var edges = new ImageAttributes();
+                edges.SetWrapMode(WrapMode.TileFlipXY);
+                g.DrawImage(src, new Rectangle(_edgePadding, _edgePadding, fit.ScaledWidth, fit.ScaledHeight),
+                    0, 0, src.Width, src.Height, GraphicsUnit.Pixel, edges);
+            }
+            else g.DrawImage(src, _edgePadding, _edgePadding, fit.ScaledWidth, fit.ScaledHeight);
         }
 
+        oldTarget?.Dispose();
+        oldImage?.Dispose();
         _currentImage = new Bitmap(_imgW, _imgH, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(_currentImage))
         {
@@ -394,17 +397,40 @@ public class FittingEngine : IDisposable
         for (int i = 0; i < _originalAlpha.Length; i++)
             _originalAlpha[i] = _targetData[i * 4 + 3];
 
-        ProcessTransparentPixels();
-
-        _initialError = ComputeTotalSSD(_targetData, _currentData, _imgW, _imgH, _originalAlpha, Settings.PreserveTransparency ? Settings.AlphaThreshold : 0);
-        _totalError = _initialError;
+        ResetCanvas();
         _shapeCount = 0;
         _appliedShapes.Clear();
         ResetHistory();
         _errorGridDirty = true;
         _errorGrid = null;
         UpdateEnabledShapeCache();
-        BuildEdgeDistanceMap();
+        _edgeDistMap = null;
+        if (!Settings.UseDetail) BuildEdgeDistanceMap();
+    }
+
+    private void ResetCanvas()
+    {
+        if (_originalTargetData == null || _targetData == null || _currentData == null || _currentImage == null) return;
+        _alternateBg = Color.Black;
+        Array.Copy(_originalTargetData, _targetData, _targetData.Length);
+        var bg = GetBgColor();
+        if (Settings.UseDetail)
+        {
+            var raster = new LayerRaster(_imgW, _imgH, _edgePadding, Settings);
+            if (raster.Dual) Array.Clear(_currentData);
+            else FillCanvas(bg);
+            _initialError = 0;
+            for (int i = 0; i < _imgW * _imgH; i++)
+                _initialError += raster.PixelError(raster.Target(_originalTargetData, i, out _), raster.Background);
+        }
+        else
+        {
+            FillCanvas(bg == Color.Transparent ? Color.Black : bg);
+            ProcessTransparentPixels();
+            _initialError = ComputeTotalSSD(_targetData, _currentData, _imgW, _imgH, _originalAlpha, Settings.PreserveTransparency ? Settings.AlphaThreshold : 0);
+        }
+        _totalError = _initialError;
+        BytesToBitmap(_currentData, _currentImage);
     }
 
     /// <summary>
@@ -498,7 +524,8 @@ public class FittingEngine : IDisposable
 
     public void Start()
     {
-        if (_targetData == null) return;
+        if (_targetData == null || _running) return;
+        PrepareSearch();
         Converged = false;
         NothingToFit = false;
         _consecutiveFailedTries = 0;
@@ -538,25 +565,15 @@ public class FittingEngine : IDisposable
 
     public void Clear()
     {
+        _detail = null;
         _running = false;
         _isPaused = false;
         InitialFitCompleted = false;
         _cts?.Cancel();
-        if (_currentData != null && _currentImage != null)
-        {
-            var bg = GetBgColor();
-            var fillBg = bg == Color.Transparent ? Color.Black : bg;
-            for (int i = 0; i < _currentData.Length; i += 4)
-            {
-                _currentData[i] = fillBg.B;
-                _currentData[i + 1] = fillBg.G;
-                _currentData[i + 2] = fillBg.R;
-                _currentData[i + 3] = fillBg.A;
-            }
-            BytesToBitmap(_currentData, _currentImage);
-            _totalError = _initialError;
-            _shapeCount = 0;
-        }
+        Settings.ResolveKernel();
+        ResetCanvas();
+        _shapeCount = 0;
+        NothingToFit = Converged = false;
         _appliedShapes.Clear();
         ResetHistory();
         _errorGridDirty = true;
@@ -577,7 +594,10 @@ public class FittingEngine : IDisposable
         _currentImage = null;
         _targetData = null;
         _currentData = null;
-        _initialError = 0;
+        _originalTargetData = _originalAlpha = null;
+        _edgeDistMap = null;
+        SourcePath = null;
+        _initialError = _totalError = 0;
     }
 
     /// <summary>
@@ -588,10 +608,11 @@ public class FittingEngine : IDisposable
 
     public void StartPrecisionFit(int addCount)
     {
-        if (_targetData == null || _currentData == null) return;
+        if (_targetData == null || _currentData == null || _running) return;
         // 不再夹到 5000：分区精修时"全局 4000 + 两张脸各 1000"这种分配是被允许的。
         // 风险由上层负责提示（CLI 警告 / GUI 确认框 / 导出时的 Lua 分区加载）。
         Settings.MaxShapes += addCount;
+        PrepareSearch();
         Converged = false;
         NothingToFit = false;
         _consecutiveFailedTries = 0;
@@ -606,9 +627,10 @@ public class FittingEngine : IDisposable
         RunLoop();
     }
 
+    /// <summary>Fitted-canvas pixels, including the same padding as the shape coordinates.</summary>
     public void SetPrecisionRoi(Rectangle roi)
     {
-        _precisionRoi = roi;
+        _precisionRoi = Rectangle.Intersect(new Rectangle(0, 0, _imgW, _imgH), roi);
     }
 
     public void RebuildFromShapes(List<ShapeData> surviving)
@@ -616,8 +638,21 @@ public class FittingEngine : IDisposable
         RebuildFromShapes(surviving, _alternateBg);
     }
 
+    /// <summary>Import a finished plugin result as one undoable editing operation.</summary>
+    public void ImportFit(List<ShapeData> shapes, bool initialFitCompleted, bool converged)
+    {
+        if (_targetData == null) throw new InvalidOperationException("Load a target image first.");
+        RebuildFromShapes(shapes);
+        InitialFitCompleted = initialFitCompleted;
+        Converged = converged;
+        NothingToFit = shapes.Count == 0 && _initialError == 0;
+        CaptureHistory();
+    }
+
     private void RebuildFromShapes(List<ShapeData> surviving, Color alternateBg)
     {
+        _detail = null;
+        Settings.ResolveKernel();
         _running = false;
         _isPaused = false;
         _cts?.Cancel();
@@ -636,18 +671,22 @@ public class FittingEngine : IDisposable
         ProcessTransparentPixels();
 
         _appliedShapes.Clear();
-        foreach (var s in surviving)
+        _appliedShapes.AddRange(surviving.Select(CloneShape));
+        if (Settings.UseDetail)
         {
-            var copy = CloneShape(s);
-            ApplyShape(copy);
-            _appliedShapes.Add(copy);
+            var raster = new LayerRaster(_imgW, _imgH, _edgePadding, Settings);
+            (_initialError, _totalError) = raster.Render(_appliedShapes, _originalTargetData, _currentData);
+        }
+        else
+        {
+            foreach (var shape in _appliedShapes) ApplyShape(shape);
+            _totalError = _targetData == null ? 0 : ComputeTotalSSD(_targetData, _currentData, _imgW, _imgH, _originalAlpha, Settings.PreserveTransparency ? Settings.AlphaThreshold : 0);
         }
 
         if (_currentImage != null && _currentData != null)
             BytesToBitmap(_currentData, _currentImage);
 
         _shapeCount = _appliedShapes.Count;
-        _totalError = _targetData != null && _currentData != null ? ComputeTotalSSD(_targetData, _currentData, _imgW, _imgH, _originalAlpha, Settings.PreserveTransparency ? Settings.AlphaThreshold : 0) : 0;
         _errorGridDirty = true;
         _errorGrid = null;
         _phases = null;
@@ -702,60 +741,85 @@ public class FittingEngine : IDisposable
 
     private sealed record HistoryState(List<ShapeData> Shapes, Color AlternateBg);
 
-    /// <summary>
-    /// 优化现有形状：随机选取部分形状移除后重新拟合，以降低总体误差。
-    /// </summary>
-    /// <param name="ratio">要重新拟合的形状比例 (0-1)</param>
-    /// <param name="roiOnly">是否仅优化 ROI 范围内的形状</param>
-    public async void OptimizeExisting(double ratio = 0.2, bool roiOnly = false)
+    /// <summary>Compatibility entry point for event-driven hosts.</summary>
+    public async void OptimizeExisting(double ratio = .2, bool roiOnly = false)
     {
-        if (_targetData == null || _currentData == null || _appliedShapes.Count == 0) return;
+        try { await OptimizeExistingAsync(ratio, roiOnly); }
+        catch (OperationCanceledException) { }
+    }
 
-        // 停止当前拟合
-        _running = false;
-        _isPaused = false;
+    /// <summary>
+    /// Reduce primitive count based on each layer's visible contribution. The region
+    /// restricts centers only. Keep the selected region so the next fit can refill it.
+    /// Cancellation leaves the original stack unchanged.
+    /// </summary>
+    public async Task<int> OptimizeExistingAsync(double ratio = .2, bool roiOnly = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (!double.IsFinite(ratio) || ratio < 0 || ratio > 1)
+            throw new ArgumentOutOfRangeException(nameof(ratio));
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_running || _originalTargetData == null || _appliedShapes.Count == 0 || ratio == 0 ||
+            (roiOnly && (_precisionRoi.Width <= 0 || _precisionRoi.Height <= 0)))
+        {
+            if (!_running) OnOptimizeCompleted?.Invoke();
+            return 0;
+        }
+
         _cts?.Cancel();
-
-        // 选择要优化的形状
-        var toOptimize = new List<int>();
-        for (int i = 0; i < _appliedShapes.Count; i++)
+        _detail = null;
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _cts = operation;
+        var token = operation.Token;
+        var source = _originalTargetData;
+        var before = _appliedShapes.Select(CloneShape).ToList();
+        var selection = _precisionRoi;
+        int w = _imgW, h = _imgH, pad = _edgePadding;
+        var config = Settings.Copy();
+        config.ResolveKernel();
+        _running = true;
+        _isPaused = false;
+        try
         {
-            if (roiOnly && _precisionRoi.Width > 0 && _precisionRoi.Height > 0)
+            var keep = await Task.Run(() => new LayerPruning(w, h, pad, source, config, token)
+                .Reduce(before, ratio, roiOnly ? selection : null), token);
+            token.ThrowIfCancellationRequested();
+            if (_cts != operation || source != _originalTargetData) return 0;
+            _cts = null;
+            _running = false;
+            int removed = before.Count - keep.Count;
+            if (removed > 0)
             {
-                var s = _appliedShapes[i];
-                float cx = (float)s.X;
-                float cy = (float)s.Y;
-                if (cx < _precisionRoi.X || cx > _precisionRoi.Right ||
-                    cy < _precisionRoi.Y || cy > _precisionRoi.Bottom) continue;
+                RebuildFromShapes(keep);
+                _precisionRoi = selection;
+                InitialFitCompleted = NothingToFit = Converged = false;
+                CaptureHistory();
             }
-            toOptimize.Add(i);
+            OnOptimizeCompleted?.Invoke();
+            return removed;
         }
-
-        // 随机选取
-        var rng = new Random();
-        int count = Math.Max(1, (int)(toOptimize.Count * ratio));
-        var selected = toOptimize.OrderBy(_ => rng.Next()).Take(count).OrderByDescending(i => i).ToList();
-
-        // 从后往前移除（避免索引偏移）
-        var removed = new List<ShapeData>();
-        foreach (var idx in selected)
+        finally
         {
-            removed.Add(_appliedShapes[idx]);
-            _appliedShapes.RemoveAt(idx);
+            if (_cts == operation)
+            {
+                _cts = null;
+                _running = _isPaused = false;
+            }
         }
-
-        // 只删不补：重建当前图像后直接结束，不再重新拟合补齐
-        RebuildFromShapes(_appliedShapes.ToList());
-        // 优化作为一次完整操作记录历史快照，供撤销/重做
-        CaptureHistory();
-        OnOptimizeCompleted?.Invoke();
     }
 
     public Bitmap? RenderShapes(List<ShapeData> shapes)
     {
         if (_targetData == null) return null;
+        Settings.ResolveKernel();
         var bmp = new Bitmap(_imgW, _imgH, PixelFormat.Format32bppArgb);
         var data = new byte[_imgW * _imgH * 4];
+        if (Settings.UseDetail)
+        {
+            new LayerRaster(_imgW, _imgH, _edgePadding, Settings).Render(shapes, null, data);
+            BytesToBitmap(data, bmp);
+            return bmp;
+        }
 
         var bg = GetBgColor();
         var fillBg = bg == Color.Transparent ? Color.Black : bg;
@@ -1099,21 +1163,15 @@ public class FittingEngine : IDisposable
         float sx1 = Math.Min(p1.X, p2.X), sy1 = Math.Min(p1.Y, p2.Y);
         float sx2 = Math.Max(p1.X, p2.X), sy2 = Math.Max(p1.Y, p2.Y);
 
-        float imgW = imageDestRect.Width;
-        float imgH = imageDestRect.Height;
+        if (imageDestRect.Width <= 0 || imageDestRect.Height <= 0) return Rectangle.Empty;
         float imgLeft = imageDestRect.X;
         float imgTop = imageDestRect.Y;
-        float scale = imgW / _currentImage.Width;
-
-        int ix1 = Math.Clamp((int)((sx1 - imgLeft) / scale), 0, _imgW - 1);
-        int iy1 = Math.Clamp((int)((sy1 - imgTop) / scale), 0, _imgH - 1);
-        int ix2 = Math.Clamp((int)((sx2 - imgLeft) / scale), 0, _imgW);
-        int iy2 = Math.Clamp((int)((sy2 - imgTop) / scale), 0, _imgH);
-        
-        ix1 = Math.Max(0, ix1 - _edgePadding);
-        iy1 = Math.Max(0, iy1 - _edgePadding);
-        ix2 = Math.Min(OriginalWidth, ix2 - _edgePadding);
-        iy2 = Math.Min(OriginalHeight, iy2 - _edgePadding);
+        double scaleX = _imgW / (double)imageDestRect.Width;
+        double scaleY = _imgH / (double)imageDestRect.Height;
+        int ix1 = Math.Clamp((int)Math.Floor((sx1 - imgLeft) * scaleX), 0, _imgW);
+        int iy1 = Math.Clamp((int)Math.Floor((sy1 - imgTop) * scaleY), 0, _imgH);
+        int ix2 = Math.Clamp((int)Math.Ceiling((sx2 - imgLeft) * scaleX), 0, _imgW);
+        int iy2 = Math.Clamp((int)Math.Ceiling((sy2 - imgTop) * scaleY), 0, _imgH);
         
         return Rectangle.FromLTRB(ix1, iy1, ix2, iy2);
     }
@@ -1182,7 +1240,8 @@ public class FittingEngine : IDisposable
     {
         if (_phases != null) return _phases[_phaseIdx].Limit;
         int max = Settings.MaxShapes;
-        if (!_inPrecisionMode) max = (int)(max * (1.0 - Settings.ReserveRatio / 100.0));
+        if (!_inPrecisionMode && max > 0)
+            max = Math.Max(1, (int)(max * (1.0 - Math.Clamp(Settings.ReserveRatio, 0, 100) / 100.0)));
         return max;
     }
     private async void RunLoop()
@@ -1195,13 +1254,15 @@ public class FittingEngine : IDisposable
             while (_running && !token.IsCancellationRequested)
             {
                 if (FitDebug) _dbgFrames++;
-                // 连续这么多次尝试都改不动 → 收敛，收工。
-                // 没有它的话，"拟不动"的图（典型：纯黑内容遇上黑底画布，误差恒为 0）
-                // 会一路磨到 --timeout，不传 --timeout 就永远不返回——自测时卡过一次。
-                // 2×64 个候选全部无增益，后续再成功的概率可以忽略。
-                if (_consecutiveFailedTries >= ConvergeTries)
+                if (SearchExhausted && _shapeCount < CurrentLimit())
                 {
+                    if (NextRegion()) continue;
+                    await RefineAsync(RefinementPasses, token);
+                    token.ThrowIfCancellationRequested();
+                    RefreshPreview();
+                    _detail = null;
                     Converged = true;
+                    NothingToFit = _shapeCount == 0 && _totalError <= 0;
                     _running = false;
                     _isPaused = false;
                     if (_inPrecisionMode) { _inPrecisionMode = false; _precisionRoi = Rectangle.Empty; }
@@ -1213,7 +1274,7 @@ public class FittingEngine : IDisposable
                 // 完全没有可拟合的误差（例如整张图都是透明的）：立刻收工。
                 // 否则会一路磨到目标数或超时——自测时一张生成坏了的空白图就这样白跑了 30 秒，
                 // 调用方还以为是"拟合太慢"。图元非空时不走这条路，避免与"提前收敛"混淆。
-                if (_shapeCount == 0 && _totalError <= 0)
+                if (_shapeCount == 0 && _totalError <= 0 && _detail == null)
                 {
                     NothingToFit = true;
                     _running = false;
@@ -1223,24 +1284,17 @@ public class FittingEngine : IDisposable
                     return;
                 }
 
-                int stepsPerFrame = Settings.Speed;
+                int stepsPerFrame = Math.Max(1, Settings.Speed);
+                long frameStart = Stopwatch.GetTimestamp();
 
                 for (int i = 0; i < stepsPerFrame; i++)
                 {
+                    if (token.IsCancellationRequested) return;
                     if (_shapeCount >= CurrentLimit())
                     {
-                        // 分区计划：还有下一阶段就推进，不结束、不触发 OnCompleted。
-                        if (_phases != null && _phaseIdx < _phases.Count - 1)
-                        {
-                            _phaseIdx++;
-                            // 换阶段 = 换搜索分布，失败计数必须清零。
-                            // 否则上一阶段末尾攒下的失败数会把新阶段直接判成收敛（实测踩过）。
-                            _consecutiveFailedTries = 0;
-                            OnPhaseChanged?.Invoke(_phases[_phaseIdx].Name);
-                            _errorGridDirty = true;
-                            continue;
-                        }
-
+                        if (NextRegion()) continue;
+                        await RefineAsync(RefinementPasses, token);
+                        token.ThrowIfCancellationRequested();
                         // 计划跑完：清掉计划标记，且**不置 InitialFitCompleted**，
                         // 否则外部适配器会再接力一次精度阶段，等于跑两遍。
                         // hadPlan 必须在清空之前取，否则下面的条件永远为真。
@@ -1257,26 +1311,21 @@ public class FittingEngine : IDisposable
                         {
                             InitialFitCompleted = true;
                         }
-                        // 一个普通拟合、优化或高精度拟合完成后记录操作级快照。
+                        RefreshPreview();
+                        _detail = null;
                         CaptureHistory();
+                        OnProgress?.Invoke(_currentImage, _shapeCount, Improvement, Rmse, (int)Math.Clamp(Improvement, 0, 100));
                         OnCompleted?.Invoke();
-                        break;
+                        return;
                     }
-                    if (FitDebug) _dbgSteps++;
-                    var shape = TryOneShape();
-                    if (shape == null) _consecutiveFailedTries++;
-                    if (shape == null && FitDebug) _dbgNull++;
-                    if (shape != null)
+                    if (AtCheckpoint)
                     {
-                        _consecutiveFailedTries = 0;
-                        _shapeCount++;
-                        _appliedShapes.Add(shape);
-                        OnShapeAdded?.Invoke();
-                        // 黑白交替底色：每 N 个 shape 切换一次黑底/白底
-                        if (Settings.UseAlternateBg && Settings.AlternateInterval > 0
-                            && _shapeCount % Settings.AlternateInterval == 0)
-                            SwitchBackground();
+                        await RefineAsync(1, token);
+                        token.ThrowIfCancellationRequested();
+                        _checkpoints.Dequeue();
                     }
+                    AdvanceSearch(token);
+                    if (SearchExhausted || Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds >= 24) break;
                 }
 
                 // 预览限频：仅在距上次推送 ≥ 150ms 时才推送图像
@@ -1285,8 +1334,7 @@ public class FittingEngine : IDisposable
                 if (shouldPushImage)
                 {
                     _lastPreviewTicks = nowTicks;
-                    if (_currentImage != null && _currentData != null)
-                        BytesToBitmap(_currentData, _currentImage);
+                    RefreshPreview();
                 }
 
                 double pct = _initialError > 0 ? (1 - _totalError / _initialError) * 100 : 0;
@@ -1423,6 +1471,7 @@ public class FittingEngine : IDisposable
     private double GetLocalGradientAngle(double x, double y)
     {
         if (_targetData == null) return _rng.NextDouble() * Math.PI;
+        if (_imgW < 3 || _imgH < 3) return 0;
         int ix = Math.Clamp((int)x, 1, _imgW - 2);
         int iy = Math.Clamp((int)y, 1, _imgH - 2);
         double gx = 0, gy = 0;
@@ -1452,6 +1501,8 @@ public class FittingEngine : IDisposable
             _errorGrid = new double[needed];
         _errorGridW = gw; _errorGridH = gh;
 
+        var raster = new LayerRaster(_imgW, _imgH, _edgePadding, Settings);
+        bool dual = Settings.UseDetail && raster.Dual;
         for (int gy = 0; gy < gh; gy++)
         {
             for (int gx = 0; gx < gw; gx++)
@@ -1463,6 +1514,12 @@ public class FittingEngine : IDisposable
                 {
                     for (int x = x0; x < x1; x++)
                     {
+                        if (dual)
+                        {
+                            sum += raster.PreviewError(_originalTargetData!, _currentData, y * _imgW + x);
+                            count++;
+                            continue;
+                        }
                         int off = (y * _imgW + x) * 4;
                         double dr = _targetData[off] - _currentData[off];
                         double dg = _targetData[off + 1] - _currentData[off + 1];
@@ -1996,7 +2053,7 @@ public class FittingEngine : IDisposable
             }
     }
 
-    private ShapeData? TryOneShape()
+    private ShapeData? TryClassicShape()
     {
         int numCandidates = Settings.Candidates;
         EvalResult bestResult = default;
@@ -2036,7 +2093,7 @@ public class FittingEngine : IDisposable
             }
         }
 
-        if (!hasBest || bestSSD >= _totalError)
+        if (!hasBest || bestResult.Shape == null || bestSSD >= _totalError)
         {
             if (FitDebug)
             {
@@ -2047,7 +2104,7 @@ public class FittingEngine : IDisposable
 
         for (int j = 0; j < 16; j++)
         {
-            var mutated = MutateShape(bestResult.Shape);
+            var mutated = MutateShape(bestResult.Shape!);
             if (Settings.EdgeAwareMode)
             {
                 float edgeDist = GetEdgeDistanceAt(mutated.X, mutated.Y);
@@ -2076,7 +2133,7 @@ public class FittingEngine : IDisposable
 
         if (bestSSD < _totalError)
         {
-            ApplyShape(bestResult.Shape);
+            ApplyShape(bestResult.Shape!);
             _totalError = bestSSD;
             return bestResult.Shape;
         }
@@ -2120,6 +2177,7 @@ public class FittingEngine : IDisposable
         _cts?.Cancel();
         _targetImage?.Dispose();
         _currentImage?.Dispose();
+        _targetImage = _currentImage = null;
     }
 }
 
@@ -2149,13 +2207,41 @@ public class FittingSettings
     public int? Seed { get; set; }
 
     /// <summary>
-    /// 图元内核。<c>hard</c>（默认）= 二值覆盖，与历史结果逐位一致；
-    /// <c>cone</c> = 权重 1−q 的线性衰减（三轮盲测肉眼最优）。
+    /// 图元内核。<c>hard</c>（契约默认）为二值覆盖，<c>aa</c> 估计椭圆像素覆盖率，
+    /// <c>cone</c> 使用权重 1−q 衰减。经典搜索只支持 hard 和 cone。
     /// </summary>
     public string KernelId { get; set; } = "hard";
 
     /// <summary>核心声明参数的取值（键见 FitCapabilities.Params）。host 原样透传。</summary>
     public Dictionary<string, string> Extra { get; set; } = new();
+
+    /// <summary>Independent settings for a modal editor. Region definitions are copied as well.</summary>
+    public FittingSettings Copy()
+    {
+        var copy = (FittingSettings)MemberwiseClone();
+        copy.Extra = Extra == null ? new() : new(Extra);
+        copy.Regions = Regions?.Select(r => new RegionSpec
+        {
+            Name = r.Name, X = r.X, Y = r.Y, W = r.W, H = r.H, Share = r.Share,
+            Weight = r.Weight, SizeScale = r.SizeScale
+        }).ToList();
+        return copy;
+    }
+
+    internal bool UseDetail => Extra == null || !Extra.TryGetValue("strategy", out var mode) || mode != "classic";
+
+    internal void ResolveKernel()
+    {
+        Extra ??= new();
+        if (Extra.TryGetValue("kernel", out string? kernel) && !string.IsNullOrWhiteSpace(kernel))
+            KernelId = kernel;
+        KernelId = KernelId?.ToLowerInvariant() switch
+        {
+            "cone" => "cone",
+            "aa" when UseDetail => "aa",
+            _ => "hard"
+        };
+    }
 
     /// <summary>
     /// 分区拟合计划。非空时引擎自己按「全局 → 各独占区 → 倾斜区 → 修复」跑完，

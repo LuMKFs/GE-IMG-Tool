@@ -28,10 +28,10 @@
                 <Border Style="{StaticResource PclTitleCard}" Margin="0,0,0,12">
                     <StackPanel>
                         <TextBlock Style="{StaticResource PclCardTitle}" Text=" 黑色拟合"/>
-                        <CheckBox Content="启用黑白交替底色"
+                        <CheckBox Content="同时检查黑白底色"
                                   IsChecked="{Binding UseAlternateBg}"
                                   Margin="6,3"/>
-                        <TextBlock Text="拟合过程中周期性切换黑底与白底。深色区和浅色区各自在被对比的底色下暴露误差，避免大片同色区域拟合不出来。切换频率在下方「透明度与背景」里调。"
+                        <TextBlock Text="细节模式在两种底色上同时拟合，保留深色线条和白色高光。透明图自动启用。只有经典搜索使用下方的交替间隔。"
                                    FontSize="11"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    Margin="6,0,6,4"
@@ -45,7 +45,7 @@
                         <CheckBox Content="启用边缘感知"
                                   IsChecked="{Binding EdgeAwareMode}"
                                   Margin="6,3"/>
-                        <TextBlock Text="只在图像边缘附近的区域内拟合，避免形状越出边界。开启后耗时明显增加，透明底图片收益最大。"
+                        <TextBlock Text="在画布四周增加 3% 边距，加大透明区溢色惩罚。推荐用于透明图标、发丝和立绘。"
                                    FontSize="11"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    Margin="6,0,6,4"
@@ -156,7 +156,7 @@
                         <CheckBox Content="保留透明通道"
                                   IsChecked="{Binding PreserveTransparency}"
                                   Margin="6,3"/>
-                        <TextBlock Text="透明区域参与拟合时按背景色处理，避免形状覆盖透明像素"
+                        <TextBlock Text="保留半透明边缘和渐变。在右侧选择「阈值裁边」时才会去掉淡边。"
                                    FontSize="11"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    Margin="6,0,6,4"
@@ -173,7 +173,7 @@
                                      Text="{Binding AlphaThreshold, UpdateSourceTrigger=PropertyChanged}"
                                      Padding="4,4"/>
                         </Grid>
-                        <TextBlock Text="小于该透明度的像素视为透明背景 (0-255)"
+                        <TextBlock Text="阈值裁边和经典搜索使用此值。范围 0 到 255。"
                                    FontSize="11"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    Margin="6,0,6,4"

@@ -31,15 +31,23 @@ jobs:
       # csproj 里已经写了 PublishSingleFile / SelfContained / RuntimeIdentifier=win-x64，
       # 所以这里不用再重复参数。
       - name: 发布单文件（自包含 win-x64）
-        run: dotnet publish GE_IMG_TOOL_WPF_fluent/GE_IMG_Tool.WPF.csproj -c Release -o out
+        run: dotnet publish GE_IMG_TOOL_WPF_fluent/GE_IMG_Tool.WPF.csproj -c Release -o out -p:DebugType=None -p:DebugSymbols=false
+
+      - name: 验证内置核心、定额精修与 Lua 导出
+        shell: pwsh
+        run: ./GE_IMG_TOOL_WPF_fluent/scripts/verify-lpgs.ps1 -Exe ./out/GE_IMG_Tool.exe -Output "$env:RUNNER_TEMP/verify-lpgs"
 
       # 这个 zip 就是"社区版"：离线全功能，不含补丁
       - name: 打包
         shell: pwsh
         run: |
           $tag = "$env:GITHUB_REF_NAME"
+          $project = [xml](Get-Content -Raw GE_IMG_TOOL_WPF_fluent/GE_IMG_Tool.WPF.csproj)
+          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          if ($tag -ne "v$version") { throw "Tag $tag does not match project version $version" }
           $name = "GE-IMG-Tool-community-$tag-win-x64.zip"
           # 不把 *.pdb 打进公开 zip：它们含本地源码绝对路径，对普通用户也没用。
+          Copy-Item -LiteralPath LICENSE -Destination out
           $payload = Get-ChildItem out\* -Exclude *.pdb
           Compress-Archive -Path $payload -DestinationPath $name -Force
           "$name" | Out-File -Encoding utf8 asset-name.txt
@@ -53,13 +61,6 @@ jobs:
           files: |
             GE-IMG-Tool-community-*-win-x64.zip
             SHA256SUMS.txt
-          body: |
-            社区版（全离线）：拟合、预览、Lua / 数据集导出可用。
-
-            设备注册、配额、GIA 生成、云设置同步、公告、AI 评论需要**云端补丁**：
-            把 `GE_IMG_Tool.Cloud.dll` 放到程序目录（或 `plugins\`），
-            或用程序首次启动向导里的「导入云端补丁」。
-
-            校验：见 `SHA256SUMS.txt`。
+          body_path: release-notes.md
           draft: false
           prerelease: false

@@ -12,7 +12,9 @@ public static class LocalProfile
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "GE_IMG_Tool");
 
-    private static readonly string ProfilePath = Path.Combine(ProfileDir, "profile.json");
+    // Start with the user's original defaults, but keep the LPGS 1.4 options
+    // and calibrated weights separate so switching back never rewrites them.
+    private static readonly string ProfilePath = Path.Combine(ProfileDir, "profile-lpgs14.json");
 
     public static ProfileData Current { get; private set; } = new();
 
@@ -25,9 +27,10 @@ public static class LocalProfile
     {
         try
         {
-            if (File.Exists(ProfilePath))
+            var path = File.Exists(ProfilePath) ? ProfilePath : Path.Combine(ProfileDir, "profile.json");
+            if (File.Exists(path))
             {
-                var json = File.ReadAllText(ProfilePath);
+                var json = File.ReadAllText(path);
                 Current = JsonSerializer.Deserialize<ProfileData>(json) ?? new ProfileData();
             }
         }
@@ -76,6 +79,7 @@ public class ProfileData
     public int PrecisionAddCount { get; set; } = 50;
     public int BgColorIndex { get; set; } = 2;
     public bool IsTransparentMode { get; set; } = true;
+    public bool? DetectAlphaOnLoad { get; set; }
     public bool UseAlternateBg { get; set; } = false;
     public int AlternateInterval { get; set; } = 30;
 
@@ -88,6 +92,10 @@ public class ProfileData
     public double ReserveRatio { get; set; } = 20;
     public int AlphaThreshold { get; set; } = 128;
     public bool EdgeAwareMode { get; set; } = false;
+    public bool TransparentEdgeAware { get; set; } = true;
+    public string? LpgsKernel { get; set; }
+    public Dictionary<string, string>? LpgsOptions { get; set; }
+    public Lpgs.QualityWeights? VisualWeights { get; set; }
 
     // 图像分辨率（大图模式）
     public int MaxDim { get; set; } = 500;

@@ -110,6 +110,13 @@ internal sealed class FittingSession
     {
         // 会话自有的参数实例直接交给引擎，advanced set 的改动就地生效
         _engine.Settings = _ctx.Session.FitSettings;
+        if (_ctx.Session.Fitting.ShapeCount == 0 &&
+            _engine.Settings.Extra.GetValueOrDefault("kernel", _engine.Settings.KernelId) == "aa" &&
+            Services.Lpgs.LpgsFitBridge.UsesLegacyLpgs)
+        {
+            _engine.Settings.KernelId = _engine.Settings.Extra["kernel"] = "hard";
+            _ctx.Warn("当前外部 LPGS 插件不支持抗锯齿，已改用 hard。");
+        }
 
         // 随机种子：环境变量优先（命令行里给会话设置没有的地方），
         // 这样原生路径与算法核心路径可以拿同一个种子做逐字段对照。
@@ -153,12 +160,8 @@ internal sealed class FittingSession
     /// 只在指定区域内做精度拟合（区域微调的主力手段）。
     /// </summary>
     /// <remarks>
-    /// 引擎在精度模式下会把候选位置**完全限制在 ROI 矩形内均匀采样**，并把图元尺寸乘以 0.4
-    /// （<c>FittingEngine.RandomShape</c>）——所以这是"把预算投进这块区域用小图元精修"。
-    /// <para>
-    /// 注意：区域内是<b>均匀</b>采样而非按误差加权，区域框大了就会把图元撒到无关处，
-    /// 所以区域要贴紧目标（方案 §7.2）。
-    /// </para>
+    /// 细节模式在框内按残差选择候选中心。经典搜索沿用均匀采样。
+    /// 图元边缘可以跨出框外。
     /// </remarks>
     public FitOutcome RunRegionPrecision(Rectangle fitRoi, int timeoutSeconds, Action<FitProgress>? onProgress)
     {
@@ -178,11 +181,6 @@ internal sealed class FittingSession
     /// <summary>
     /// 只在指定区域内删图元（回收冗余，只删不补）。
     /// </summary>
-    /// <remarks>
-    /// <c>OptimizeExisting</c> 是 <c>async void</c>，只能等 <c>OnOptimizeCompleted</c>；
-    /// 而且它在 <c>RebuildFromShapes</c> 里会<b>清空引擎的 _precisionRoi</b>——
-    /// 命令台把区域存在会话里，所以不受这个界面遗留缺陷影响（方案 §8.2）。
-    /// </remarks>
     public (FitOutcome Outcome, int Removed) OptimizeRegion(Rectangle fitRoi, double ratio, int timeoutSeconds)
     {
         int before = _engine.ShapeCount;
@@ -190,24 +188,15 @@ internal sealed class FittingSession
 
         var outcome = WithSubscriptions(() =>
         {
-            var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            void OnOptimizeCompleted() => done.TrySetResult(true);
-
-            _engine.OnOptimizeCompleted += OnOptimizeCompleted;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(budget));
             try
             {
                 _engine.SetPrecisionRoi(fitRoi);
-                _engine.OptimizeExisting(ratio, roiOnly: true);
-
-                if (!done.Task.Wait(TimeSpan.FromSeconds(budget)))
-                    throw new CliFailureException(ExitCode.Cancelled, $"区域内优化超过 {budget} 秒仍未完成");
-
-                // 优化走的是重建路径，循环不会另起，等一小会儿让重建收尾
-                _loopExited?.Task.Wait(TimeSpan.FromSeconds(3));
+                _engine.OptimizeExistingAsync(ratio, roiOnly: true, timeout.Token).GetAwaiter().GetResult();
             }
-            finally
+            catch (OperationCanceledException)
             {
-                _engine.OnOptimizeCompleted -= OnOptimizeCompleted;
+                throw new CliFailureException(ExitCode.Cancelled, $"区域内优化超过 {budget} 秒，原图元已保留。");
             }
 
             var snap = Snapshot();
@@ -252,7 +241,9 @@ internal sealed class FittingSession
 
         // 换核开关：GEIMG_LPGS_CORE=plugin 时，计算交给装进 lpgs\ 的算法核心；
         // 图像准备（解码/缩放/底图）与落盘仍走原路径 —— 见 LpgsFitBridge。
-        if (Services.Lpgs.LpgsFitBridge.Enabled)
+        // Contract v2 takes only a source bitmap. Use the engine for continuation
+        // so that an existing stack (including regional edits) is never discarded.
+        if (_engine.ShapeCount == 0 && Services.Lpgs.LpgsFitBridge.Enabled)
             return Services.Lpgs.LpgsFitBridge.Run(_engine, untilFull, budgetMs, onProgress);
 
         return WithSubscriptions(() =>
@@ -373,18 +364,12 @@ internal sealed class FittingSession
 
     private FitOutcome Snapshot()
     {
-        double initial = _engine.InitialError;
-        double total = _engine.TotalError;
-        double improve = initial > 0 ? (1 - total / initial) * 100 : 0;
-        double px = (double)_engine.ImageWidth * _engine.ImageHeight;
-        double rmse = px > 0 ? Math.Sqrt(total / px) : 0;
-
         return new FitOutcome
         {
             ShapeCount = _engine.ShapeCount,
             TargetShapes = _engine.Settings.MaxShapes,
-            ImprovePercent = improve,
-            Rmse = rmse,
+            ImprovePercent = _engine.Improvement,
+            Rmse = _engine.Rmse,
             ElapsedMs = _clock.ElapsedMilliseconds,
             InitialFitCompleted = _engine.InitialFitCompleted,
             Converged = _engine.Converged,

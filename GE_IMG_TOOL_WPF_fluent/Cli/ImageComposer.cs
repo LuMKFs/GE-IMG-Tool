@@ -29,13 +29,14 @@ internal static class ImageComposer
     /// <summary>源图像素 ↔ 拟合分辨率像素的换算。</summary>
     public readonly record struct FitMapping(double Scale, int EdgePadding, int SourceWidth, int SourceHeight)
     {
+        public double VerticalScale { get; init; } = Scale;
         /// <summary>源图矩形 → 拟合分辨率矩形。</summary>
         public Rectangle SourceToFit(Rectangle src)
         {
             int x = EdgePadding + (int)Math.Round(src.X * Scale);
-            int y = EdgePadding + (int)Math.Round(src.Y * Scale);
+            int y = EdgePadding + (int)Math.Round(src.Y * VerticalScale);
             int w = Math.Max(1, (int)Math.Round(src.Width * Scale));
-            int h = Math.Max(1, (int)Math.Round(src.Height * Scale));
+            int h = Math.Max(1, (int)Math.Round(src.Height * VerticalScale));
             return new Rectangle(x, y, w, h);
         }
 
@@ -43,10 +44,11 @@ internal static class ImageComposer
         public Rectangle FitToSource(Rectangle fit)
         {
             double inv = Scale > 0 ? 1.0 / Scale : 1.0;
+            double invY = VerticalScale > 0 ? 1.0 / VerticalScale : 1.0;
             int x = (int)Math.Round((fit.X - EdgePadding) * inv);
-            int y = (int)Math.Round((fit.Y - EdgePadding) * inv);
+            int y = (int)Math.Round((fit.Y - EdgePadding) * invY);
             int w = Math.Max(1, (int)Math.Round(fit.Width * inv));
-            int h = Math.Max(1, (int)Math.Round(fit.Height * inv));
+            int h = Math.Max(1, (int)Math.Round(fit.Height * invY));
             return new Rectangle(x, y, w, h);
         }
     }
@@ -56,8 +58,11 @@ internal static class ImageComposer
     {
         int fitW = engine.OriginalWidth > 0 ? engine.OriginalWidth : sourceWidth;
         double scale = sourceWidth > 0 ? fitW / (double)sourceWidth : 1.0;
-        return new FitMapping(scale, engine.ImageWidth - engine.OriginalWidth,
-            sourceWidth, sourceHeight);
+        return new FitMapping(scale, engine.EdgePadding, sourceWidth, sourceHeight)
+        {
+            VerticalScale = sourceHeight > 0 && engine.OriginalHeight > 0
+                ? engine.OriginalHeight / (double)sourceHeight : scale
+        };
     }
 
     /// <summary>CJK 可用的字体；拿不到就退回系统默认。</summary>

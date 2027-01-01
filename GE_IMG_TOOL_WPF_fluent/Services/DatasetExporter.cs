@@ -6,6 +6,7 @@ using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using GE_IMG_Tool.Lpgs;
 
 namespace GE_IMG_Tool.Services;
 
@@ -56,6 +57,9 @@ public sealed class DatasetLuaBinding
     /// <summary>GPSS 编码参数；null 用实测最优的默认组合（见 <see cref="LuaPackWriter.DefaultOptions"/>）。</summary>
     public GpssOptions? PackOptions { get; set; }
 
+    /// <summary>细线优先。在 v1 的位宽内，位置和尺寸尽量使用 1/16 源像素。显式 PackOptions 优先。</summary>
+    public bool PreciseGeometry { get; set; } = true;
+
     /// <summary>内联解码器时是否去掉注释（省 ~1.1 KB，外置文件始终保留注释）。</summary>
     public bool PackStripComments { get; set; } = true;
 }
@@ -92,6 +96,9 @@ public sealed class DatasetExportResult
     public List<string> Files { get; } = new();
     public List<string> Warnings { get; } = new();
     public int ShapeCount { get; set; }
+    public double? VisualScore { get; set; }
+    public double? LuaVisualScore { get; set; }
+    public GpssOptions? Geometry { get; set; }
     public double Rmse { get; set; }
     public double MatchPercent { get; set; }
     public double CoveragePercent { get; set; }
@@ -192,49 +199,33 @@ public static class DatasetExporter
 
         Directory.CreateDirectory(opt.OutDir);
 
-        // ── 图元：换算到源图像素 ──
-        var entries = new List<Dictionary<string, object?>>(shapes.Count);
-        foreach (var shape in shapes)
-        {
-            var (x, y, w, h) = engine.ShapeToSource(shape);
-            var entry = new Dictionary<string, object?>
-            {
-                ["t"] = shape.Type,
-                ["x"] = Math.Round(x, 2),
-                ["y"] = Math.Round(y, 2),
-            };
-            if (shape.Type == "circle") entry["r"] = Math.Round(w / 2, 2);
-            else
-            {
-                entry["rx"] = Math.Round(w / 2, 2);
-                entry["ry"] = Math.Round(h / 2, 2);
-                entry["a"] = Math.Round(shape.Angle, 6);
-            }
-            entry["rgba"] = new[] { shape.R, shape.G, shape.B, (int)Math.Round(shape.A * 255) };
-            entries.Add(entry);
-        }
-
+        if (opt.Lua.AlphaMax is < 0 or > 255)
+            throw new ArgumentOutOfRangeException(nameof(opt.Lua.AlphaMax), "Alpha 上限范围为 0 至 255。");
+        var entries = LuaProjection.CreateEntries(engine);
+        var transport = GpssEncoder.FromEntries(entries);
+        var geometry = opt.Lua.PackOptions ?? GpssEncoder.GeometryOptions(transport, opt.Lua.PreciseGeometry);
         // ── Lua 脚本内容先算出来（manifest 里要写数据体积；文件在下面统一落盘）──
-        var builtLua = LuaGenerator.BuildSelfContained(engine, opt, entries, out var packStats, out var effectivePack);
+        var builtLua = LuaGenerator.BuildSelfContained(engine, opt, entries, out var packStats, out var effectivePack, geometry);
+        result.Geometry = effectivePack == PackMode.Off ? null : geometry;
         int legacyChars = LuaPackWriter.LegacyCharCount(entries);
 
         // ── 指标 ──
-        double px = (double)engine.ImageWidth * engine.ImageHeight;
-        double rmse = px > 0 ? Math.Sqrt(engine.TotalError / px) : 0;
-        double match = engine.InitialError > 0 ? (1 - engine.TotalError / engine.InitialError) * 100 : 0;
+        double rmse = engine.Rmse;
+        double match = engine.Improvement;
 
         double coverage = 0;
         Bitmap? preview = null;
         try
         {
             preview = engine.RenderShapesOnly();
-            coverage = opt.WriteImages || true ? CoveragePercent(engine, preview) : 0;
+            coverage = CoveragePercent(engine, preview);
         }
         catch (Exception ex)
         {
             result.Warnings.Add($"算覆盖率失败：{ex.Message}");
         }
 
+        using var previewOwner = preview;
         // ── 只要 Lua：不写 shapes/metrics/manifest/图，只出一份脚本 ──
         if (!opt.Lua.ExportFullDataset)
         {
@@ -245,7 +236,7 @@ public static class DatasetExporter
             result.PackMode = effectivePack;
             result.LegacyChars = legacyChars;
             result.ScriptChars = builtLua.Length;
-            result.PackChars = packStats?.Chars ?? 0;
+            result.PackChars = effectivePack == PackMode.Off ? 0 : packStats?.Chars ?? 0;
             result.OutDir = opt.OutDir;
             result.LuaPath = onlyPath;
             result.ShapeCount = entries.Count;
@@ -280,13 +271,48 @@ public static class DatasetExporter
         // ── metrics.json（agent 的决策依据）──
         var metricsPath = Path.Combine(opt.OutDir, "metrics.json");
         var metrics = BuildMetrics(engine, rmse, match, coverage, opt);
+        // Fit loss describes the selected kernel. The visual report must measure
+        // the actual ellipse preview saved below, including any missing coverage.
+        if (preview != null && engine.TargetImage is { } reference)
+        {
+            try
+            {
+                using var heat = opt.WriteImages ? new Bitmap(preview.Width, preview.Height) : null;
+                var visual = PerceptualQuality.Compare(reference, preview, heatmap: heat);
+                metrics["perceptual"] = visual;
+                result.VisualScore = visual.Score;
+                metrics["perceptual_basis"] = "preview.png 与拟合分辨率原图，透明像素在黑白两种底色上分别比较";
+                if (heat != null)
+                {
+                    string heatPath = Path.Combine(opt.OutDir, "perceptual_diff.png");
+                    heat.Save(heatPath, ImageFormat.Png);
+                    result.Files.Add(heatPath);
+                }
+                var layers = LuaProjection.FromEngine(engine).ToFittingSpace(transport, result.Geometry, opt.Lua.AlphaMax);
+                using var luaPreview = FittingEngine.RenderExportPreview(reference.Size, layers);
+                var luaReport = PerceptualQuality.Compare(reference, luaPreview);
+                result.LuaVisualScore = luaReport.Score;
+                metrics["lua_perceptual"] = luaReport;
+                metrics["lua_perceptual_basis"] = "按 Lua 导出精度和 Alpha 上限重绘至拟合分辨率，未模拟实机控件与贴图。";
+                if (opt.WriteImages)
+                {
+                    string imagePath = Path.Combine(opt.OutDir, "lua_preview.png");
+                    luaPreview.Save(imagePath, ImageFormat.Png);
+                    result.Files.Add(imagePath);
+                }
+            }
+            catch (Exception ex)
+            {
+                result.Warnings.Add($"感知评估失败，保留其他导出结果。{ex.Message}");
+            }
+        }
         File.WriteAllText(metricsPath, JsonSerializer.Serialize(metrics, JsonPretty), new UTF8Encoding(false));
         result.Files.Add(metricsPath);
 
         // ── manifest.json ──
         var manifestPath = Path.Combine(opt.OutDir, "manifest.json");
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(
-            BuildManifest(engine, opt, rmse, match, coverage, effectivePack, packStats, legacyChars, builtLua.Length),
+            BuildManifest(engine, opt, rmse, match, coverage, effectivePack, geometry, packStats, legacyChars, builtLua.Length),
             JsonPretty), new UTF8Encoding(false));
         result.Files.Add(manifestPath);
 
@@ -344,10 +370,6 @@ public static class DatasetExporter
 
         // 外置解码器：多交付一个文件（沙箱侧要额外映射它）
         string? decoderPath = null;
-        if (effectivePack != opt.Lua.Pack && packStats is not null)
-            result.Warnings.Add($"图元太少，内联压缩不划算（净省 {LuaPackWriter.InlineNetSaving(packStats)} 字符 < 门槛 "
-                                + $"{LuaPackWriter.InlineMinNetSavingChars}）：已自动改用明文紧凑行，"
-                                + "脚本更大但不需要解码器。图元数上去后会自动回到内联。");
         if (effectivePack == PackMode.External)
         {
             decoderPath = Path.Combine(luaDir, "geimg_pack.lua");
@@ -380,7 +402,7 @@ public static class DatasetExporter
         result.PackMode = effectivePack;
         result.LegacyChars = legacyChars;
         result.ScriptChars = builtLua.Length;
-        result.PackChars = packStats?.Chars ?? 0;
+        result.PackChars = effectivePack == PackMode.Off ? 0 : packStats?.Chars ?? 0;
         result.DecoderPath = decoderPath;
 
         if (opt.Lua.ImagePrefabId == 0 || opt.Lua.CircleAssetId == 0)
@@ -408,7 +430,7 @@ public static class DatasetExporter
     // ────────────────────────── 各部分 ──────────────────────────
 
     private static Dictionary<string, object?> BuildManifest(FittingEngine engine, DatasetExportOptions opt,
-        double rmse, double match, double coverage, PackMode effectivePack,
+        double rmse, double match, double coverage, PackMode effectivePack, GpssOptions geometry,
         PackStats? packStats = null, int legacyChars = 0, int scriptChars = 0)
     {
         var s = engine.Settings;
@@ -452,6 +474,15 @@ public static class DatasetExporter
                 ["actual_shapes"] = engine.ShapeCount,
                 ["candidates"] = s.Candidates,
                 ["speed"] = s.Speed,
+                ["kernel"] = s.KernelId,
+                ["seed"] = s.Seed,
+                ["lpgs_options"] = s.Extra,
+                ["regions"] = s.Regions?.Select(r => new
+                {
+                    name = r.Name, x = r.X, y = r.Y, w = r.W, h = r.H,
+                    share = r.Share, weight = r.Weight, sizeScale = r.SizeScale,
+                }).ToArray(),
+                ["repair_share"] = s.RepairShare,
                 ["reserve_ratio"] = s.ReserveRatio,
                 ["kinds"] = new Dictionary<string, object?>
                 {
@@ -528,9 +559,9 @@ public static class DatasetExporter
                     ["auto_downgraded"] = effectivePack != opt.Lua.Pack,
                     ["format"] = effectivePack == PackMode.Off ? "plain-rows" : "gpss",
                     ["format_version"] = effectivePack == PackMode.Off ? null : LuaPackWriter.FormatVersion,
-                    ["q_pos"] = effectivePack == PackMode.Off ? null : (opt.Lua.PackOptions ?? LuaPackWriter.DefaultOptions).QPos,
-                    ["q_size"] = effectivePack == PackMode.Off ? null : (opt.Lua.PackOptions ?? LuaPackWriter.DefaultOptions).QSize,
-                    ["flags"] = effectivePack == PackMode.Off ? null : (opt.Lua.PackOptions ?? LuaPackWriter.DefaultOptions).Flags,
+                    ["q_pos"] = effectivePack == PackMode.Off ? null : geometry.QPos,
+                    ["q_size"] = effectivePack == PackMode.Off ? null : geometry.QSize,
+                    ["flags"] = effectivePack == PackMode.Off ? null : geometry.Flags,
                     ["decoder_file"] = effectivePack == PackMode.External ? "lua/geimg_pack.lua" : null,
                     ["decoder_inlined"] = effectivePack == PackMode.Inline,
                     ["data_chars"] = packStats?.Chars,
@@ -558,8 +589,10 @@ public static class DatasetExporter
                 ["shapes_table"] = "shapes.csv",
                 ["metrics"] = "metrics.json",
                 ["preview"] = opt.WriteImages ? "preview.png" : null,
+                ["lua_preview"] = opt.WriteImages ? "lua_preview.png" : null,
                 ["preview_overlay"] = opt.WriteImages ? "preview_overlay.png" : null,
                 ["diff"] = opt.WriteImages ? "diff.png" : null,
+                ["perceptual_diff"] = opt.WriteImages ? "perceptual_diff.png" : null,
                 ["lua"] = "lua/geimg_render.lua",
                 ["lua_decoder"] = opt.Lua.Pack == PackMode.External ? "lua/geimg_pack.lua" : null,
             },
@@ -640,6 +673,9 @@ public static class DatasetExporter
         {
             ["format"] = "geimg-metrics",
             ["format_version"] = FormatVersion,
+            ["kernel"] = engine.Settings.KernelId,
+            ["search"] = engine.Settings.Extra.GetValueOrDefault("strategy", "detail"),
+            ["rmse_basis"] = "每通道 RMSE，分母为拟合画布像素数 × 3。细节模式下的透明图使用黑白双底均方误差。",
             ["rmse"] = Math.Round(rmse, 4),
             ["match_percent"] = Math.Round(match, 2),
             ["coverage_percent"] = Math.Round(coverage, 2),

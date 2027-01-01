@@ -249,7 +249,7 @@
                         </Border>
                         <TextBlock Text="图元流压缩" FontSize="13.5" FontWeight="SemiBold" Margin="9,0,0,0"
                                    VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        <TextBlock Text="自研算法 · 数据 ~1/4.5 · 纯 Lua 解码 · 零依赖" FontSize="10.5"
+                        <TextBlock Text="纯 Lua 解码 · 体积随图元与精度变化" FontSize="10.5"
                                    Margin="11,1,0,0" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextTertiaryBrush}"/>
                     </StackPanel>
@@ -289,7 +289,7 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="GPSS 内联（推荐）" FontSize="14" FontWeight="SemiBold"
+                                    <TextBlock Text="GPSS 内联" FontSize="14" FontWeight="SemiBold"
                                                Foreground="{DynamicResource TextPrimaryBrush}"/>
                                     <TextBlock Text="自包含单文件，装上即用" FontSize="11" Margin="0,2,0,0"
                                                Foreground="{DynamicResource TextSecondaryBrush}"/>
@@ -319,6 +319,10 @@
                     <TextBlock x:Name="LblPackAdvice" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextTertiaryBrush}"/>
 
+                    <CheckBox x:Name="ChkPrecision" Margin="0,12,0,0" Content="细线优先 · 保留更精细的图元位置与尺寸"
+                              Click="OnPrecisionChanged" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock x:Name="LblPrecision" Margin="26,3,0,0" FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
                     <CheckBox x:Name="ChkFull" Margin="0,14,0,0" IsChecked="True"
                               Content="导出完整数据集（shapes / metrics / 对照图 / README.txt）"
                               Foreground="{DynamicResource TextPrimaryBrush}"/>

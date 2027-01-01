@@ -1,5 +1,60 @@
 # LPGS Core
 
+## LPGS 1.4.0 接入
+
+在 Windows 上用 .NET 10 SDK 编译 `dotnet build LPGS_Core/LPGS.Core.csproj -c Release`。独立插件只交付 `LPGS.Core.dll`，宿主需支持契约 v2 并提供自己的 `LPGS.Abstractions`。外部 DLL 与内置核心可做相同的首次拟合。已有图层的续画、撤销和选区补画由 GE-IMG Tool 1.3.3的内置引擎管理。
+
+`IFittingCore.Fit` 在调用线程上运行。输入为自上而下的 BGRA8888，Alpha 为直通值，每像素 4 字节，行跨度以字节计。传固定 `Seed` 可以复核图元顺序与参数。耗时与进度通知受运行环境影响。提前取消时可取已完成的图元，`StopReason` 为 `cancelled`。
+
+| 入口 | 说明 |
+|---|---|
+| `FitSettingsDto.KernelId` | 契约默认 `hard`。GE 预览与独立工具推荐 `aa`。`cone` 需要支持 1−q 衰减的绘制方式 |
+| `Extra["strategy"]` | `detail` 沿局部轮廓搜索。`classic` 切回经典搜索，使用 hard 或 cone |
+| `Extra["refine"]` | `normal` 做两轮图层精修，`high` 做四轮并尝试迁移低贡献图元，`off` 关闭 |
+| `Extra["matte"]` | 透明图默认 `continuous` 保留渐变，`cutout` 使用 AlphaThreshold |
+| `Regions`、`RepairShare` | 按含边距画布上的归一化矩形分配预算，并留出全局修补份额 |
+
+启用 `PreserveTransparency`，并为透明图设 `BgColorIndex = 2`。可选 `EdgeAwareMode = true`，四周各增加拟合长边 3% 的透明边距并提高外溢代价。图元中心和半轴以拟合画布像素为单位，角度为弧度。传给 GE 插件的是原始像素，避免预先补边。
+
+源码中 `Lpgs/FitDriver.cs` 负责分阶段与停止条件，`Lpgs/Detail` 包含残差抽样、方向估计、覆盖积分、联合颜色与透明度求解、按遮挡关系的图层优化和精简。`RenderExportPreview` 统一将图层重绘为实心椭圆。`PerceptualQuality.Compare` 另行评价可见结果并支持选区和热图，详见[独立评估工具](../LPGS.Quality/README.md)。
+
+可运行 `dotnet run --project LPGS.Tests -c Release` 检查拟合一致性、透明度、撤销重做、区域约束、取消、感知评分及偏好模型。随核心保留的预算标定 v1 是历史 cone 基准，不能据此承诺新搜索的耗时或画质。
+
+### 保持图元总数，重新精修一个区域
+
+导入或完成拟合后，调用 `FittingEngine.ProposeRegionAsync`。选区使用带边距的拟合画布像素。`share` 指占全部图元的比例，默认 0.05，范围大于 0 且不超过 0.25。算法保护中心已在选区内的图元，从其他位置回收低贡献图层，然后补足相同数量的新图元。新图元的中心被约束在选区内，椭圆边缘可以跨界。
+
+```csharp
+var area = new System.Drawing.Rectangle(159, 26, 99, 66);
+var plan = await engine.ProposeRegionAsync(area, 0.10, cancellationToken);
+if (plan is not null)
+{
+    using var proposed = FittingEngine.RenderExportPreview(engine.TargetImage!.Size, plan.CopyShapes());
+    var local = PerceptualQuality.Compare(engine.TargetImage, proposed, area);
+    var full = PerceptualQuality.Compare(engine.TargetImage, proposed);
+    // 先展示局部与整体效果。用户选择采用时再调用 engine.TryApplyRegionProposal(plan)。
+}
+```
+
+预览不修改现有图元或历史。全图、无可见内容或无法补足原数量的选区会返回 `null`。采用时会检查源图和图层是否仍然匹配，成功后可以一次撤销。用户可以在新 GE 的「原图对比与误差图」中按住 Shift 框选，点「定额精修预览」完成这项操作。它使用内置引擎管理现有图层，不改变插件契约。
+
+### 对局部做一次神经评估
+
+可借助 `GE_IMG_Tool.Lpgs.AlexDistance` 加载一次本地权重，重复评估等尺寸的两张图。它在 CPU 上运行，按黑底和白底的特征距离求平均。数值越小越接近原图。在 UI 中建议用后台任务计算，切换选区时取消前一次任务。
+
+```csharp
+var model = AlexDistance.Load("lpips-alex-v01.lpgsw");
+var area = new System.Drawing.Rectangle(366, 114, 75, 39);
+var report = model.Compare(targetBitmap, exportedBitmap, area, cancellationToken);
+Console.WriteLine(report.Distance);
+```
+
+`area` 使用原始传入位图的像素位置。模型只检查选区，返回实际输入网络的尺寸和缩放、补边标记。该接口独立于 `IFittingCore.Fit`。转换权重和数值解释见[独立工具说明](../LPGS.Quality/README.md)。
+
+## 早期版本的工程记录
+
+下面保留开发期设计、实验工具名和旧版测量值。配置、插件选择和验收以本页前半部分及当前源码为准。
+
 **LPGS** = 本项目的图像拟合算法（文档：https://docs.lumkfs.cn/LPGS/ ）。
 这个工程是它的独立实现，目标是「换算法 = 换一个 DLL」。
 
@@ -28,7 +83,7 @@ LPGS.Experimental/          6 KB 测试插件（证明可替换，不是生产�
 
 宿主 `Services/Lpgs/LpgsCoreHost.cs`：
 
-1. 搜索顺序：`GEIMG_LPGS_PLUGIN` 环境变量 → `exe\lpgs\*.dll` →
+1. 搜索顺序是 `GEIMG_LPGS_PLUGIN` 环境变量 → 已保存的选择 → `exe\lpgs\*.dll` →
    `%LOCALAPPDATA%\GE_IMG_Tool\lpgs\*.dll` → 编译进来的内置实现。
 2. 用 **`AssemblyLoadContext`（可卸载、隔离）** 加载，换版本调 `Reload()` 不必重启。
 3. **契约程序集强制走默认上下文**：插件不得自带 `LPGS.Abstractions.dll`，

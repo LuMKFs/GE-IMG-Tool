@@ -30,8 +30,8 @@ public sealed class LpgsCore : IFittingCore
         SupportsUndo: false,          // undo/redo 属于 UI 关切，不进核心
         SupportsTransparency: true,
         SupportsRegions: true,         // v2：分区预算计划在引擎内自己跑完
-        SupportsKernelSelection: true, // v2：hard / cone
-        Kernels: new[] { "hard", "cone" })
+        SupportsKernelSelection: true, // v2：hard / aa / cone
+        Kernels: new[] { "hard", "aa", "cone" })
     {
         // v2：本核心声明的可调参数 —— 宿主据此动态生成右栏控件。
         // 以后加模型只要往这里加一条，界面自动多一个控件。
@@ -42,13 +42,38 @@ public sealed class LpgsCore : IFittingCore
                 Key = "kernel",
                 Label = "边缘过渡",
                 Kind = CoreParamKind.Choice,
-                Description = "锐利：图元边缘干脆，速度快，细线可能出现锯齿。\n柔和：边缘渐变，线条更自然，但需要更多图元；当前仍在测试中。",
+                Description = "锐利保留硬边。抗锯齿按像素覆盖面积拟合，推荐 GE-IMG 导出。柔和需支持 1−q 的渲染器。",
                 DefaultValue = "hard",
                 Options = new CoreOption[]
                 {
                     new("hard", "锐利"),
+                    new("aa", "抗锯齿"),
                     new("cone", "柔和"),
                 },
+            },
+            new()
+            {
+                Key = "strategy",
+                Label = "候选搜索",
+                Description = "细节模式沿轮廓搜索，兼顾线条、色块与透明边缘。",
+                DefaultValue = "detail",
+                Options = [new("detail", "细节"), new("classic", "经典 1.3")],
+            },
+            new()
+            {
+                Key = "refine",
+                Label = "图层精修",
+                Description = "按遮挡关系重新调整已绘图元的颜色、透明度和位置。高精度模式耗时更长。",
+                DefaultValue = "normal",
+                Options = [new("off", "关闭"), new("normal", "标准"), new("high", "高精度")],
+            },
+            new()
+            {
+                Key = "matte",
+                Label = "透明底处理",
+                Description = "细节模式同时对照深浅底色。保留半透明渐变，或按透明度阈值裁去淡边。",
+                DefaultValue = "continuous",
+                Options = [new("continuous", "保留渐变"), new("cutout", "阈值裁边")],
             },
         },
     };
@@ -58,68 +83,26 @@ public sealed class LpgsCore : IFittingCore
         if (request.Width <= 0 || request.Height <= 0)
             throw new ArgumentException("像素尺寸非法", nameof(request));
 
+        if (request.Stride < (long)request.Width * 4 ||
+            request.Pixels.Length < (long)(request.Height - 1) * request.Stride + 4L * request.Width)
+            throw new ArgumentException("输入缓冲区或行跨度不足。", nameof(request));
+        if (ct.IsCancellationRequested || request.Settings.MaxShapes <= 0)
+            return new FitResult([], new FitStats(0, 0, 0, 0, ct.IsCancellationRequested ? "cancelled" : "target_reached"));
+
         var sw = Stopwatch.StartNew();
         using var engine = new FittingEngine { Settings = Map(request.Settings) };
 
         using (var bmp = ToBitmap(request))
             engine.LoadImage(bmp);
 
-        var done = new ManualResetEventSlim(false);
-        bool cancelled = false;
-
-        engine.OnProgress += (_, count, rmse, improve, ms) =>
-            progress?.Report(new FitProgress(count, request.Settings.MaxShapes, rmse, improve, ms));
-        engine.OnCompleted += () => done.Set();
-
-        // 关键：OnCompleted 触发时循环还没退出（它还要推预览、await Task.Delay(10) 才回到 while）。
-        // 若此时立刻 StartPrecisionFit，旧循环会在 10ms 后醒来看到 _running==true 继续跑，
-        // 造成两条循环并发写 _appliedShapes/_currentData。必须等 OnLoopExited。
-        var loopExited = new ManualResetEventSlim(false);
-        engine.OnLoopExited += () => loopExited.Set();
-
-        // 两阶段：Start() 只跑"初步拟合"（停在预留比例），必须再跑一次精度阶段才到目标。
-        // 早期版本漏了这一步，结果只剩大图元、rmse 明显更差。
-        engine.Start();
-
-        while (!done.Wait(50))
-        {
-            if (!ct.IsCancellationRequested) continue;
-            cancelled = true;
-            break;
-        }
-
-        if (!cancelled && engine.InitialFitCompleted && engine.ShapeCount < request.Settings.MaxShapes)
-        {
-            loopExited.Wait();                     // 旧循环彻底退出后，再开第二阶段
-            done.Reset();
-            loopExited.Reset();
-            engine.StartPrecisionFit(0);          // 0 = 保持目标，只把预留的那部分补满
-            while (!done.Wait(50))
-            {
-                if (!ct.IsCancellationRequested) continue;
-                cancelled = true;
-                break;
-            }
-        }
-
-        // 取消时先取快照再收尾：Clear() 会把图元清掉，而契约要求"返回已经完成的形状"
+        engine.FitToBudget(progress, sw, ct);
         var shapes = engine.AppliedShapes.Select(Map).ToList();
-        if (cancelled) engine.Clear();
-
-        sw.Stop();
-        double n = Math.Max(1, request.Width * request.Height * 3.0);
-        double rmse = Math.Sqrt(Math.Max(0, engine.TotalError) / n);
-        double improve = engine.InitialError > 0
-            ? (1.0 - engine.TotalError / engine.InitialError) * 100.0
-            : 0.0;
-
         var stats = new FitStats(
             shapes.Count,
-            Math.Round(rmse, 4),
-            Math.Round(improve, 2),
+            Math.Round(engine.Rmse, 4),
+            Math.Round(engine.Improvement, 2),
             sw.ElapsedMilliseconds,
-            cancelled ? "cancelled" : engine.Converged ? "converged" : "target_reached");
-
+            ct.IsCancellationRequested ? "cancelled" : engine.Converged ? "converged" : "target_reached");
         return new FitResult(shapes, stats);
     }
 
@@ -145,10 +128,7 @@ public sealed class LpgsCore : IFittingCore
         UseCustomMaxDim = s.UseCustomMaxDim,
         MaxDimPercent = s.MaxDimPercent,
         Seed = s.Seed,
-        // 优先读模型声明参数，回落到旧字段（老宿主不传 Extra 时仍可用）
-        KernelId = s.Extra != null && s.Extra.TryGetValue("kernel", out var kv) && !string.IsNullOrWhiteSpace(kv)
-            ? kv
-            : (string.IsNullOrWhiteSpace(s.KernelId) ? "hard" : s.KernelId),
+        KernelId = s.KernelId,
         Extra = s.Extra == null ? new() : new Dictionary<string, string>(s.Extra),
         RepairShare = s.RepairShare,
         Regions = s.Regions?.Select(MapRegion).ToList(),

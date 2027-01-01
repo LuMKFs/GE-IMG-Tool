@@ -50,8 +50,27 @@
 </head>
 <body>
 
-  <div class="title">欢迎使用 GE-IMG Tool 新版本</div>
-  <div class="subtitle">【编辑工具】在浏览器中预览 / 增删条目，编辑完成后把本文件发给开发同步到应用</div>
+  <div class="title">GE-IMG Tool 1.3.3 · 内置 LPGS 1.4.0</div>
+  <div class="subtitle">在拟合页的设置卡片核对实际使用的核心版本。</div>
+  <div class="card"><div class="row">
+    <div class="icon star">✦</div>
+    <div class="txt"><h3>定额精修，保持原图元数量</h3><p>在对比窗口选「原始图元」，按住 Shift 框选眼睛、发饰或细线。试着从其他地方调配 5%、10% 或 15% 的图元。先比较局部和全图的变化，采用后也可以一次撤销。</p></div>
+  </div></div>
+  <div class="card">
+    <div class="txt"><h3>Lua 导出可选择细线优先</h3><p>在对比窗口切换原始图元、GPSS 细线与紧凑预览。导出向导会展示步长和数据量。完整数据集的 lua_preview.png 与 metrics.json 包含按 Lua 参数重绘的结果，可检查量化带来的损失。</p></div>
+  </div>
+  <div class="card"><div class="row">
+    <div class="icon star">✦</div>
+    <div class="txt"><h3>插画线条与透明边缘</h3><p>高级参数可选抗锯齿、细节搜索和图层精修。透明立绘与图标可保留半透明渐变，同时在黑白两种底色下检查发梢、描边和投影。</p></div>
+  </div></div>
+  <div class="card"><div class="row">
+    <div class="icon hot">★</div>
+    <div class="txt"><h3>原图对比与误差图</h3><p>拟合完成后查看导出感知分。双击放大或按住 Shift 拖框，检查当前选区并设为精修区域。导入盲测 JSON 可查看个人偏好分。载入本地 LPIPS Alex 权重还可比较精修前后的神经距离，越小越接近原图。</p></div>
+  </div></div>
+  <div class="card"><div class="row">
+    <div class="icon ok">✓</div>
+    <div class="txt"><h3>按可见贡献精简</h3><p>优先移除受遮挡、影响较小的图元。全局精简 20%，框选精简 30%。可撤销，也可把省下的图元用于脸部或其他重点区域。</p></div>
+  </div></div>
 
   <!-- ===== 以下每一条是一个卡片，复制整块即可新增条目 =====
        icon 的 class 可换：ok / warn / info / hot / spark / tag / flag / star

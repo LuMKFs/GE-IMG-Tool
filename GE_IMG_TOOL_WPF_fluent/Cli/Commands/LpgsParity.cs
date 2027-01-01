@@ -3,6 +3,7 @@ using System.IO;
 using System.Drawing;
 using System.Drawing.Imaging;
 using LPGS.Abstractions;
+using GE_IMG_Tool.Lpgs;
 
 namespace GE_IMG_Tool.Cli;
 
@@ -24,18 +25,19 @@ internal static class LpgsParity
 
         int seed = int.TryParse(c.Invocation.Opt("seed"), out var sd) ? sd : 12345;
 
-        var baseSettings = CloneSettings(c.Session.FitSettings);
+        var baseSettings = c.Session.FitSettings.Copy();
         if (int.TryParse(c.Invocation.Opt("shapes"), out var n) && n > 0) baseSettings.MaxShapes = n;
         baseSettings.Seed = seed;
 
-        var native = RunNative(path, CloneSettings(baseSettings));
-        var core = RunCore(path, CloneSettings(baseSettings));
+        var native = RunNative(path, baseSettings.Copy());
+        var core = RunCore(path, baseSettings.Copy());
 
         return new Dictionary<string, object?>
         {
             ["image"] = path,
             ["seed"] = seed,
             ["target_shapes"] = baseSettings.MaxShapes,
+            ["metric"] = "PSNR on black and white composites of native output",
             ["native"] = native,
             ["contract"] = core,
             ["verdict"] = Verdict(native, core),
@@ -50,7 +52,7 @@ internal static class LpgsParity
         using var engine = new FittingEngine { Settings = settings };
         engine.LoadImage(path);
 
-        var done = new ManualResetEventSlim(false);
+        using var done = new ManualResetEventSlim(false);
         engine.OnCompleted += () => done.Set();
 
         engine.Start();
@@ -64,11 +66,12 @@ internal static class LpgsParity
         sw.Stop();
 
         var shapes = engine.AppliedShapes.ToList();
+        using var rendered = engine.RenderShapes(shapes);
         return new Dictionary<string, object?>
         {
             ["shapes"] = shapes.Count,
             ["rmse_reported"] = Math.Round(Math.Sqrt(Math.Max(0, engine.TotalError) / (engine.ImageWidth * engine.ImageHeight * 3.0)), 4),
-            ["psnr_vs_source"] = Psnr(engine.RenderShapes(shapes), engine.TargetImage),
+            ["psnr_vs_source"] = Psnr(rendered, engine.TargetImage),
             ["elapsed_ms"] = sw.ElapsedMilliseconds,
         };
     }
@@ -101,6 +104,8 @@ internal static class LpgsParity
             UseCustomMaxDim = settings.UseCustomMaxDim,
             MaxDimPercent = settings.MaxDimPercent,
             Seed = settings.Seed,
+            KernelId = settings.KernelId,
+            Extra = settings.Extra,
         };
 
         var core = Services.Lpgs.LpgsCoreHost.Current;
@@ -116,13 +121,14 @@ internal static class LpgsParity
             X = s.X, Y = s.Y, Radius = s.Rx, Rx = s.Rx, Ry = s.Ry, Angle = s.Angle,
             R = s.R, G = s.G, B = s.B, A = s.Alpha,
         }).ToList();
+        using var rendered = renderer.RenderShapes(back);
 
         return new Dictionary<string, object?>
         {
             ["core"] = $"{core.Name} {core.Version}",
             ["shapes"] = back.Count,
             ["rmse_reported"] = result.Stats.Rmse,
-            ["psnr_vs_source"] = Psnr(renderer.RenderShapes(back), renderer.TargetImage),
+            ["psnr_vs_source"] = Psnr(rendered, renderer.TargetImage),
             ["elapsed_ms"] = sw.ElapsedMilliseconds,
         };
     }
@@ -135,7 +141,7 @@ internal static class LpgsParity
         int sa = (int)a["shapes"]!, sb = (int)b["shapes"]!;
         double diff = pb - pa;
         if (sa != sb) return $"图元数不一致（{sa} vs {sb}）——先修数量，再谈质量";
-        if (Math.Abs(diff) <= 0.5) return $"两条路径质量等价（PSNR 差 {diff:F2} dB）——rmse 差异只是报数口径";
+        if (Math.Abs(diff) <= 0.5) return $"两条路径 PSNR 接近（相差 {diff:F2} dB），图元仍可能不同";
         return diff < 0
             ? $"契约路径更差（PSNR {diff:F2} dB），需要查阶段/画布参数"
             : $"契约路径更好（PSNR +{diff:F2} dB）";
@@ -144,22 +150,8 @@ internal static class LpgsParity
     static double Psnr(Bitmap? cand, Bitmap? target)
     {
         if (cand == null || target == null) return 0;
-        int w = Math.Min(cand.Width, target.Width), h = Math.Min(cand.Height, target.Height);
-        var da = cand.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        var db = target.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        byte[] pa = new byte[da.Stride * h], pb = new byte[db.Stride * h];
-        System.Runtime.InteropServices.Marshal.Copy(da.Scan0, pa, 0, pa.Length);
-        System.Runtime.InteropServices.Marshal.Copy(db.Scan0, pb, 0, pb.Length);
-        cand.UnlockBits(da); target.UnlockBits(db);
-
-        double mse = 0; long n = 0;
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-            {
-                int o1 = y * da.Stride + x * 4, o2 = y * db.Stride + x * 4;
-                for (int k = 0; k < 3; k++) { double d = pa[o1 + k] - pb[o2 + k]; mse += d * d; n++; }
-            }
-        mse /= Math.Max(1, n);
+        var report = PerceptualQuality.Compare(target, cand);
+        double mse = (report.BlackRmse * report.BlackRmse + report.WhiteRmse * report.WhiteRmse) / 2;
         return Math.Round(10 * Math.Log10(255.0 * 255.0 / Math.Max(1e-9, mse)), 2);
     }
 
@@ -177,25 +169,4 @@ internal static class LpgsParity
         finally { bmp.UnlockBits(data); }
     }
 
-    static FittingSettings CloneSettings(FittingSettings s) => new()
-    {
-        MaxShapes = s.MaxShapes,
-        Candidates = s.Candidates,
-        Speed = s.Speed,
-        ReserveRatio = s.ReserveRatio,
-        EnableCircle = s.EnableCircle,
-        EnableEllipse = s.EnableEllipse,
-        EnableLine = s.EnableLine,
-        PreserveTransparency = s.PreserveTransparency,
-        BgColorIndex = s.BgColorIndex,
-        AlphaThreshold = s.AlphaThreshold,
-        EdgeAwareMode = s.EdgeAwareMode,
-        ScaleFactor = s.ScaleFactor,
-        UseAlternateBg = s.UseAlternateBg,
-        AlternateInterval = s.AlternateInterval,
-        MaxDim = s.MaxDim,
-        UseCustomMaxDim = s.UseCustomMaxDim,
-        MaxDimPercent = s.MaxDimPercent,
-        Seed = s.Seed,
-    };
 }

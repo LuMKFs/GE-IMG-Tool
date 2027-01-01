@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>LPGS · 视觉盲测</title>
+<style>
+:root{color-scheme:dark;--ink:#f1f3ef;--muted:#a6afb9;--line:#343c47;--a:#89ead3;--bg:#11151b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:1510px;padding:20px clamp(14px,3vw,50px);margin:auto}header,.row,nav,footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+header{border-bottom:1px solid var(--line);padding-bottom:16px}.brand{font-size:18px;font-weight:650;letter-spacing:1px}.brand b{color:var(--a);letter-spacing:3px;margin-right:19px}
+small,footer,p{color:var(--muted);font-size:13px}h1{font-size:clamp(18px,2vw,27px);letter-spacing:.02em;margin:0}h2{font-size:20px}p{margin:4px 0}button,select{background:#1e242c;color:inherit;font:inherit;border:1px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer}
+button:hover,button:focus-visible,select:focus-visible{border-color:var(--a);outline:none}button:disabled{cursor:default;opacity:.4}button.active,button.primary{background:var(--a);color:#082625;border-color:var(--a)}
+.row{margin-top:16px}nav{gap:7px;justify-content:flex-start}.track{height:3px;background:var(--line);margin:14px 0 20px}.track div{background:var(--a);height:100%;transition:width .2s}
+.images{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:8px}figure{margin:0}figcaption{display:flex;justify-content:space-between;align-items:center;margin:0 0 7px;font-weight:600}
+figcaption small{font-weight:400}.frame{height:clamp(210px,49vh,640px);display:grid;place-items:center;overflow:hidden;border-radius:9px;background:var(--matte);position:relative;outline:1px solid #8994a52b}
+.frame img{width:100%;height:100%;object-fit:contain;display:block;position:absolute;inset:0;user-select:none;transform-origin:center;touch-action:none;-webkit-user-drag:none}
+.checker{--matte:repeating-conic-gradient(#cad0d7 0 25%,#eff2f5 0 50%) 0/22px 22px}.black{--matte:#000}.white{--matte:#fff}
+#vote{display:flex;justify-content:center;gap:10px;margin:24px 0 14px}#vote button{min-width:140px;padding:11px 20px;font-weight:600}
+#hint{text-align:center;min-height:22px}footer{margin:20px 0;padding-top:14px;border-top:1px solid var(--line)}a{color:var(--a)}[hidden]{display:none!important}
+#result{margin-top:22px}#result b{color:var(--a)}.scores{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left;font-variant-numeric:tabular-nums;margin:14px 0;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:9px 14px 9px 0}th{font-weight:500;color:var(--muted)}.chosen{color:var(--a)}kbd{border:1px solid #53606a;border-radius:5px;padding:1px 5px;font-size:12px;margin-right:6px}
+@media(max-width:850px){.images{grid-template-columns:repeat(2,minmax(0,1fr))}.images figure:first-child{grid-column:1/3}.frame{height:27vh}#vote button{min-width:0;font-size:13px;padding:10px}button,select{font-size:13px}kbd{display:none}}
+figure{min-width:0}.frame{height:auto;aspect-ratio:var(--ratio);width:min(100%,calc(var(--ratio) * 54vh),calc(var(--ratio) * 640px));margin-inline:auto}
+.images.solo{grid-template-columns:1fr}.images.solo figure{grid-column:1;width:min(100%,calc(var(--ratio) * 60vh));margin:auto}
+.images.solo .frame{width:100%}.images.solo figure:not(.chosenView){display:none}
+select#jump{max-width:100%}#view button{font-size:13px;padding:5px 11px}.layout{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;margin:15px 0 10px}
+@media(max-width:850px){.frame{width:min(100%,calc(var(--ratio) * 32vh))}.images.solo .frame{width:100%}main{padding:13px 10px}.layout small{display:none}#vote{gap:6px}#vote button{padding-inline:7px}.images{gap:8px}#view button{padding-inline:9px}.row,nav{max-width:100%}header{gap:6px}.brand b{margin-right:6px}#status{font-size:12px}#reveal{padding:4px 9px}}
+</style></head>
+<body><main>
+<header><div class="brand"><b>LPGS</b>视觉盲测</div><nav><span id="status"></span><button id="reveal" disabled>揭晓已选结果</button></nav></header>
+<div class="track"><div id="progress"></div></div>
+<div class="row"><div><h1 id="title"></h1><p id="prompt">哪张更接近原图？请留意线条、明暗和透明边缘。</p></div>
+<nav>
+<select id="bg" aria-label="预览底色"><option value="checker">棋盘格</option><option value="black">黑底</option><option value="white">白底</option></select>
+<select id="zoom" aria-label="同步缩放"><option value="1">适应画面</option><option value="2">放大 2 倍</option><option value="4">放大 4 倍</option><option value="8">放大 8 倍</option></select>
+<button id="hold">按住看原图</button>
+</nav></div>
+<div class="layout">
+<nav id="view" aria-label="对照布局"><button data-view="all" class="active">三图并排</button><button data-view="ref">只看原图</button><button data-view="a">只看 A</button><button data-view="b">只看 B</button></nav>
+<small>1 / 2 / 3 单幅切换　·　0 并排　·　空格查看原图　·　← → 切题</small></div>
+<div id="images" class="images checker">
+<figure><figcaption>原图 <small id="resolution"></small></figcaption><div class="frame"><img alt="原图" id="ref"></div></figure>
+<figure><figcaption>A <small id="identity0"></small></figcaption><div class="frame"><img alt="候选 A" id="a"></div></figure>
+<figure><figcaption>B <small id="identity1"></small></figcaption><div class="frame"><img alt="候选 B" id="b"></div></figure>
+</div>
+<div id="vote"><button data-choice="a"><kbd>A</kbd>A 更接近</button><button data-choice="tie"><kbd>T</kbd>难分高下</button><button data-choice="b"><kbd>B</kbd>B 更接近</button></div>
+<p id="hint" aria-live="polite">候选顺序已随机打乱。放大后，移动鼠标或手指可同步查看细节。</p>
+<div id="result" hidden><div class="row"><h2>你的选择与两种评分</h2><button class="primary" id="download">保存偏好 JSON</button></div><p id="summary"></p>
+<div class="scores"><table><thead><tr><th>案例</th><th>你的选择</th><th>感知分 · A / B</th><th>双底 RMSE · A / B</th><th>感知分选</th><th>误差选</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p>只统计已经作答的案例。平票不参与一致率，算法平票计半分。感知分越高越接近，RMSE 越低越接近。这是个人对照记录，不能代表其他观众。</p></div>
+<footer>
+<nav><button id="prev">← 上一题</button><select id="jump" aria-label="选择题目"></select><button id="next">下一题 →</button></nav>
+<span>本地运行 · 不联网 · 关闭前请保存选择</span>
+</footer></main>
+<script type="application/json" id="payload">__REVIEW_JSON__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),data=JSON.parse($("payload").textContent);
+const cases=data.cases.map(item=>{if(crypto.getRandomValues(new Uint8Array(1))[0]&1)[item.a,item.b]=[item.b,item.a];return item});
+const votes=Array(cases.length).fill(null);
+const images=[$("ref"),$("a"),$("b")];
+let index=0, revealed=false,holding=false;
+let layout="all";
+function setLayout(mode){
+ layout=mode;
+ $("images").classList.toggle("solo",layout!=="all");
+ images.forEach(img=>img.closest("figure").classList.toggle("chosenView",img.id===mode));
+ document.querySelectorAll("[data-view]").forEach(b=>{
+  const active=b.dataset.view===mode;
+  b.classList.toggle("active",active);b.setAttribute("aria-pressed",active);
+ });
+}
+document.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>setLayout(b.dataset.view));
+const answered=()=>votes.filter(Boolean).length;
+const buttons=[...document.querySelectorAll("[data-choice]")];
+function zoomAt(x=.5,y=.5){
+ const factor=+$("zoom").value;
+ for(const img of images){img.style.transformOrigin=(100*x)+"% "+(100*y)+"%";img.style.transform="scale("+factor+")";}
+}
+function showSource(yes){
+ holding=yes;
+ const item=cases[index];$("a").src=yes?item.reference:item.a.png;$("b").src=yes?item.reference:item.b.png;
+ $("hold").classList.toggle("active",yes);
+}
+function refresh(){
+ const item=cases[index];$("title").textContent=item.title;
+ $("images").style.setProperty("--ratio",item.width/item.height);
+ $("status").textContent="已选 "+answered()+" / "+cases.length;$("resolution").textContent=item.width+" × "+item.height;
+ $("progress").style.width=(100*answered()/cases.length)+"%";
+ $("ref").src=item.reference;showSource(false);
+ $("identity0").textContent=revealed?item.a.label:"";$("identity1").textContent=revealed?item.b.label:"";
+ $("prev").disabled=index===0;$("next").disabled=index===cases.length-1;$("jump").replaceChildren();
+ cases.forEach((q,i)=>$("jump").add(new Option((votes[i]?"✓ ":"")+(i+1)+" · "+q.title,i,false,i===index)));
+ buttons.forEach(button=>{button.classList.toggle("active",votes[index]===button.dataset.choice);button.disabled=revealed});
+ $("reveal").disabled=answered()===0||revealed;
+ $("hint").textContent=revealed?"结果已揭晓，选择已锁定。刷新可重新开始。":votes[index]?"已记录。可改选，或点击下一题。":"候选顺序已随机打乱。放大后，移动鼠标或手指可同步查看细节。";
+ zoomAt();
+}
+function go(i){index=Math.max(0,Math.min(cases.length-1,i));refresh()}
+function vote(v){if(revealed||holding)return;votes[index]=v;refresh()}
+buttons.forEach(button=>button.onclick=()=>vote(button.dataset.choice));
+$("jump").onchange=()=>go(+$("jump").value);$("prev").onclick=()=>go(index-1);$("next").onclick=()=>go(index+1);
+$("bg").onchange=()=>{$("images").className="images "+$("bg").value;setLayout(layout)};
+$("zoom").onchange=()=>zoomAt();
+document.querySelectorAll(".frame").forEach(frame=>frame.onpointermove=e=>{
+ if($("zoom").value==="1")return;const r=frame.getBoundingClientRect();
+ zoomAt(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height)));
+});
+$("hold").onpointerdown=e=>{$("hold").setPointerCapture(e.pointerId);showSource(true)};
+for(const k of ["pointerup","pointercancel","lostpointercapture"]) $("hold").addEventListener(k,()=>showSource(false));
+window.onblur=()=>showSource(false);
+window.onkeydown=e=>{
+ if(e.target.tagName==="SELECT"||e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
+ const k=e.key.toLowerCase();
+ if(["0","1","2","3"].includes(k))setLayout(["all","ref","a","b"][+k]);
+ if(k===" "){e.preventDefault();showSource(true)}
+ if(k==="arrowright")go(index+1);if(k==="arrowleft")go(index-1);
+ if(k==="a"||k==="b"||k==="t")vote(k==="t"?"tie":k);
+};
+window.onkeyup=e=>{if(e.key===" ")showSource(false)};
+const rmse=r=>Math.hypot(r.blackRmse,r.whiteRmse)/Math.SQRT2;
+const choose=d=>Math.abs(d)<.001?"tie":d>0?"a":"b";
+const label=v=>v==="tie"?"平票":v.toUpperCase();
+function reveal(){
+ if(!answered()||revealed)return;
+ if(answered()<cases.length&&!confirm("揭晓后将锁定选择。确定只看已完成的 "+answered()+" 题吗？"))return;
+ revealed=true;$("result").hidden=false;let n=0,p=0,r=0;
+ for(const [i,item] of cases.entries()){
+  const v=votes[i];if(!v)continue;
+  const a=item.a.report,b=item.b.report;
+  const ps=choose(a.score-b.score),rs=choose(rmse(b)-rmse(a));
+  if(v!=="tie"){n++;p+=ps==="tie" ? .5 : +(v===ps);r+=rs==="tie" ? .5 : +(v===rs)}
+  const tr=$("rows").insertRow();
+  const fields=[item.title,label(v)+(v==="tie"?"":" · "+item[v].label),a.score.toFixed(2)+" / "+b.score.toFixed(2),rmse(a).toFixed(2)+" / "+rmse(b).toFixed(2),label(ps),label(rs)];
+  fields.forEach((text,j)=>{const td=tr.insertCell();td.textContent=text;if(j===1)td.className="chosen"});
+ }
+ $("summary").textContent=n?"非平票 "+n+" 题，感知评分与你一致 "+(100*p/n).toFixed(1)+"%，RMSE 与你一致 "+(100*r/n).toFixed(1)+"%。":"所有选择均为平票。";
+ refresh();$("result").scrollIntoView({behavior:"smooth"});
+}
+$("reveal").onclick=reveal;
+$("download").onclick=()=>{
+ const pairs=cases.flatMap((item,i)=>votes[i]?[{group:item.group,title:item.title,choice:votes[i],labelA:item.a.label,labelB:item.b.label,a:item.a.report,b:item.b.report}]:[]);
+ const file=new Blob([JSON.stringify({metric:data.metric,pairs},null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(file),link=document.createElement("a");link.href=url;link.download="lpgs-votes.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+setLayout("all");refresh();
+</script></body></html>

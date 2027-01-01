@@ -59,6 +59,14 @@ internal static class ExportCommands
         };
         if (lua.Strategy is not ("instantiate" or "pool"))
             throw CliFailureException.Usage($"--strategy 只接受 instantiate | pool，收到: {lua.Strategy}");
+        if (lua.AlphaMax is < 0 or > 255)
+            throw CliFailureException.Usage("--alpha-max 范围为 0 至 255。");
+        lua.PreciseGeometry = (c.Invocation.Opt("pack-quality") ?? "detail").Trim().ToLowerInvariant() switch
+        {
+            "detail" => true,
+            "compact" => false,
+            _ => throw CliFailureException.Usage("--pack-quality 仅支持 detail 或 compact。"),
+        };
 
         // ── 分区加载 ──
         // 图元多时"一次性铺满"会把主线程占死。超过稳妥量级就默认切块、块间空帧；
@@ -131,7 +139,9 @@ internal static class ExportCommands
                 ["rmse"] = result.Rmse,
                 ["match_percent"] = result.MatchPercent,
                 ["coverage_percent"] = result.CoveragePercent,
-                ["note"] = "只用于定位与发现倒退，不是质量判据——看 preview_overlay.png 判断",
+                ["perceptual"] = result.VisualScore,
+                ["lua_perceptual"] = result.LuaVisualScore,
+                ["note"] = "对照图元重绘与 Lua 实际参数重绘。实机还受控件和贴图影响。",
             },
             ["lua"] = new Dictionary<string, object?>
             {
@@ -141,6 +151,9 @@ internal static class ExportCommands
                 ["readme"] = Path.Combine(outDir, "lua", "README.md"),
                 ["binding_filled"] = lua.ImagePrefabId != 0 && lua.CircleAssetId != 0,
                 ["pack_mode"] = LuaPackWriter.ModeName(result.PackMode),
+                ["pack_quality"] = result.Geometry == null ? null : lua.PreciseGeometry ? "detail" : "compact",
+                ["q_pos"] = result.Geometry?.QPos,
+                ["q_size"] = result.Geometry?.QSize,
                 ["pack_data_chars"] = result.PackChars,
                 ["legacy_data_chars"] = result.LegacyChars,
                 ["pack_ratio"] = Math.Round(result.PackRatio, 2),

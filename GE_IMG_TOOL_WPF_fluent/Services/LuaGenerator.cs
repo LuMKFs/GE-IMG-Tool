@@ -136,7 +136,7 @@ internal static class LuaGenerator
     /// </remarks>
     public static string BuildSelfContained(FittingEngine engine, DatasetExportOptions opt,
         IReadOnlyList<Dictionary<string, object?>> entries, out PackStats? packStats,
-        out PackMode effectivePack)
+        out PackMode effectivePack, GpssOptions geometry)
     {
         var s = engine.Settings;
         var mode = opt.Lua.Pack;
@@ -152,7 +152,7 @@ internal static class LuaGenerator
         else
         {
             var packed = LuaPackWriter.BuildPackBlock(entries, out var stats,
-                opt.Lua.PackOptions, LuaPackWriter.LegacyCharCount(entries));
+                geometry, LuaPackWriter.LegacyCharCount(entries));
             packStats = stats;
 
             // 内联解码器固定占约 8.6 KB。图元太少时"压缩"反而更大
@@ -279,9 +279,11 @@ local CFG = {
         sb.AppendLine("--------");
         sb.AppendLine($"shapes.json          图元原始数据（源图像素），二次开发/写自己的渲染器用");
         sb.AppendLine($"shapes.csv           同上，CSV 版，方便用表格软件看");
-        sb.AppendLine($"metrics.json         分块误差与最差块——想补精度就补最差的那几块");
+        sb.AppendLine($"metrics.json         分块误差、图元感知分和 Lua 量化后感知分");
         sb.AppendLine($"manifest.json        拟合参数、画布映射、体积统计（含压缩是否启用/是否被自动退回）");
-        sb.AppendLine($"preview.png          只按图元重绘的结果（没有原图打底）");
+        sb.AppendLine("preview.png          仅按实心椭圆图元重绘的结果");
+        sb.AppendLine("lua_preview.png      将 Lua 的量化坐标和透明度映回拟合分辨率，预估打包损失");
+        sb.AppendLine("perceptual_diff.png  原图与 preview.png 的感知误差热图");
         sb.AppendLine($"preview_overlay.png  原图 + 图元半透明叠加——**看还原偏差就看这张**");
         sb.AppendLine($"diff.png             误差热力图，越红越差");
         sb.AppendLine($"lua\\{opt.Lua.LuaFileName}.lua       可以直接挂进千星沙箱的脚本  ← 真正要用的东西");
@@ -422,7 +424,9 @@ local CFG = {
         sb.AppendLine();
         sb.AppendLine("| 文件 | 看什么 |");
         sb.AppendLine("|---|---|");
-        sb.AppendLine("| `../preview.png` | 引擎按图元重绘的结果（无源图底） |");
+        sb.AppendLine("| `../preview.png` | 未量化的图元重绘 |");
+        sb.AppendLine("| `../lua_preview.png` | Lua 参数按拟合分辨率重绘，实机效果还取决于控件与贴图 |");
+        sb.AppendLine("| `../perceptual_diff.png` | 未量化预览的感知误差热图 |");
         sb.AppendLine("| `../preview_overlay.png` | 源图 + 图元叠加，**看偏差就看这张** |");
         sb.AppendLine("| `../diff.png` | 误差热力图（越红越差） |");
         sb.AppendLine("| `../shapes.json` / `../shapes.csv` | 图元原始数据（源图像素） |");

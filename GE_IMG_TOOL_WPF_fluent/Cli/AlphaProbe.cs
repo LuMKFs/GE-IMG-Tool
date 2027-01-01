@@ -19,6 +19,8 @@ internal static class AlphaProbe
         bool formatHasAlpha = (bmp.PixelFormat & PixelFormat.Alpha) != 0
                            || (bmp.PixelFormat & PixelFormat.PAlpha) != 0;
 
+        if ((bmp.PixelFormat & PixelFormat.Indexed) != 0)
+            formatHasAlpha = bmp.Palette.Entries.Any(c => c.A < 255);
         if (!formatHasAlpha)
             return (false, 0);
 
@@ -28,20 +30,18 @@ internal static class AlphaProbe
             var data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try
             {
-                int stride = Math.Abs(data.Stride);
                 long total = (long)data.Width * data.Height;
                 if (total <= 0) return (false, 0);
 
-                var buffer = new byte[stride * data.Height];
-                Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
+                var buffer = new byte[data.Width * 4];
 
                 long transparent = 0;
                 for (int y = 0; y < data.Height; y++)
                 {
-                    int rowStart = y * stride;
+                    Marshal.Copy(data.Scan0 + y * data.Stride, buffer, 0, buffer.Length);
                     for (int x = 0; x < data.Width; x++)
                     {
-                        if (buffer[rowStart + x * 4 + 3] < alphaThreshold) transparent++;
+                        if (buffer[x * 4 + 3] < alphaThreshold) transparent++;
                     }
                 }
 

@@ -14,6 +14,11 @@ namespace GE_IMG_Tool.Cli;
 /// </remarks>
 internal static class FitCommands
 {
+    // Legacy cores only optimize RGB in the classic transparent mode.
+    private static bool IsClassic(FittingSettings settings) =>
+        settings.Extra.GetValueOrDefault("strategy") == "classic" ||
+        Services.Lpgs.LpgsFitBridge.UsesLegacyLpgs;
+
     /// <summary><c>fit mode standard|transparent</c>：对齐界面上的两个拟合方式单选。</summary>
     public static object? Mode(CliContext c)
     {
@@ -45,15 +50,14 @@ internal static class FitCommands
                 : "标准拟合适合不透明图；大色块会被圆形色块填充，可能超出原图边界",
         };
 
-        // 透明底 + 深色内容 + 未开交替底色 = 拟合"看不见"内容，会静默地一个图元都拟不出来。
-        // 机制：透明底模式下画布缓冲的底色是黑，而误差只比 RGB、且只数可见像素，
-        // 深色内容与黑底几乎无差 → 初始误差≈0 → 任何候选都"无增益"。
-        // 这是"黑字消失"那类问题的另一个实例，alternate-bg 正是它的解药。
-        if (transparent && !s.UseAlternateBg && DarkContentRatio(c) >= 0.25)
+        if (transparent && !IsClassic(s))
         {
-            data["warning"] = "这张图的可见内容里深色占多数，而透明底模式下画布底是黑的、"
-                + "误差只比 RGB——深色内容与黑底几乎无差，拟合会**看不见**它们"
-                + "（表现为改善 0%、一个图元都拟不出来）。请先 advanced set alternate-bg on";
+            data["alpha_model"] = "black_white_joint";
+            data["note"] = "同时比较黑白底。保留半透明过渡可选 matte continuous，检查轮廓溢色可开 edge-aware。";
+        }
+        else if (transparent && !s.UseAlternateBg && DarkContentRatio(c) >= 0.25)
+        {
+            data["warning"] = "经典搜索在黑底上可能漏掉深色线条。可先 advanced set alternate-bg on。";
             data["warning_kind"] = "dark_content_invisible_on_transparent_bg";
         }
 
@@ -163,6 +167,8 @@ internal static class FitCommands
         {
             ["until"] = until,
             ["is_resume"] = isResume,
+            ["kernel"] = s.KernelId,
+            ["strategy"] = beforeShapes == 0 && IsClassic(s) ? "classic" : s.Extra.GetValueOrDefault("strategy", "detail"),
             ["phase"] = outcome.Phase,
             ["phases_run"] = outcome.PhasesRun,
             ["shapes_before"] = beforeShapes,
@@ -196,32 +202,23 @@ internal static class FitCommands
                        + "是否收工由视觉判断（方案 原则 E）",
         };
 
-        // 一个图元都没拟出来，且初始误差为 0 —— 算法认为"无处可改"。
-        // 这不是"跑得慢"，也不是"图太简单"，而是**拟合看不见内容**：
-        // 误差只比 RGB、画布底是黑，所以深色内容与底色的差为 0。
-        // 不诊断的话，调用方只会看到"改善 0.0%"，然后去调参数、加时长，白跑好几轮。
         if (outcome.ShapeCount == 0 && !outcome.TimedOut && c.Engine.InitialError <= 0)
         {
-            data["diagnosis"] = "初始误差为 0：算法认为整张图没有任何可改的地方，所以一个图元都没生成。"
-                + "最常见的原因是在透明底模式下、内容本身是深色——画布底是黑的、误差只比 RGB，"
-                + "深色内容与黑底几乎无差，拟合等于看不见它（黑色 logo/文字最典型）。";
-            data["diagnosis_fix"] = c.Session.FitSettings.PreserveTransparency
-                ? "先 advanced set alternate-bg on（黑白交替让深色在浅底那一拍被看见）；"
-                  + "或改用 fit mode standard 并接受透明区被当黑色内容处理"
-                : "检查图里是否真的有内容（全透明/纯背景色会得到同样的结果）";
+            data["diagnosis"] = "初始误差为零，没有需要补画的可见像素。";
+            data["diagnosis_fix"] = s.PreserveTransparency && IsClassic(s) && !s.UseAlternateBg
+                ? "如有深色内容，可使用 advanced set alternate-bg on。"
+                : "检查原图是否全透明或与背景相同。淡色渐变可使用 advanced set matte continuous。";
             data["diagnosis_kind"] = "zero_initial_error";
-            c.Warn("一个图元都没拟出来：初始误差为 0，算法认为无处可改——"
-                   + "透明底模式下深色内容最容易被这样'看不见'，先试 advanced set alternate-bg on");
+            c.Warn($"{data["diagnosis"]} {data["diagnosis_fix"]}");
         }
         else if (outcome.TimedOut)
         {
-            c.Warn($"已达 --timeout {timeoutSeconds} 秒，拟合被中止；图元已保存，可再次 fit start 继续");
+            c.Warn($"已达 --timeout {timeoutSeconds} 秒，图元已保存，可再次 fit start 继续。");
         }
         else if (outcome.Converged)
         {
-            c.Warn($"改不动了：连续 {2000} 次候选都无增益，提前收工（{outcome.ShapeCount}/{outcome.TargetShapes} 图元）。"
-                   + "这通常不是「图太简单」，而是**拟合看不见内容**——见 data.diagnosis；"
-                   + "也可能只是这张图在当前参数下已到极限（可试更多图元或 region fit 定向补）");
+            c.Warn($"当前条件下没有进一步改善，提前结束（{outcome.ShapeCount}/{outcome.TargetShapes} 图元）。"
+                   + "请检查预览、图元类型与透明度设置。局部仍有误差可用 region fit 补画。");
         }
         else if (outcome.InitialFitCompleted && until == "initial")
         {

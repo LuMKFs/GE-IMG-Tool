@@ -100,6 +100,7 @@ public partial class Step4ViewModel : ObservableObject
 
     /// <summary>true＝完整数据集；false＝只出一个 .lua。</summary>
     private bool _exportFullDataset = true;
+    private bool _preciseGeometry = true;
 
     /// <summary>界面上的「紧凑编码(GPSS)」勾选框：取消 = off，勾上 = 上次选的内联/外置。</summary>
     public bool LuaUsePack
@@ -544,7 +545,8 @@ public partial class Step4ViewModel : ObservableObject
         var dlg = new ExportWizardDialog(
             _state.Engine.AppliedShapes.Count,
             _state.Api.IsAvailable,
-            _luaFileName, LuaImagePrefabId, FixedCircleAssetId, LuaPackMode, _exportFullDataset)
+            _luaFileName, LuaImagePrefabId, FixedCircleAssetId, LuaPackMode, _exportFullDataset,
+            _preciseGeometry, LuaProjection.CreateEntries(_state.Engine))
         {
             Owner = System.Windows.Application.Current?.MainWindow,
         };
@@ -566,6 +568,7 @@ public partial class Step4ViewModel : ObservableObject
             LuaCircleAssetId = FixedCircleAssetId;
             LuaPackMode = r.PackMode;
             _exportFullDataset = r.FullDataset;
+            _preciseGeometry = r.PreciseGeometry;
             ExportDataset();
         }
     }
@@ -607,6 +610,7 @@ public partial class Step4ViewModel : ObservableObject
                     ImagePrefabId = LuaImagePrefabId,
                     CircleAssetId = FixedCircleAssetId,
                     Pack = LuaPackWriter.ParseMode(LuaPackMode),
+                    PreciseGeometry = _preciseGeometry,
                     LuaFileName = _luaFileName,
                     ExportFullDataset = _exportFullDataset,
                 },
@@ -627,6 +631,8 @@ public partial class Step4ViewModel : ObservableObject
                   + $"（数据 {result.PackChars} 字符，明文 {result.LegacyChars} 字符，{result.PackRatio:F2}x；"
                   + $"脚本共 {result.ScriptChars} 字符）";
 
+            if (result.VisualScore is double before && result.LuaVisualScore is double after)
+                packLine += $"\n感知分  图元 {before:F2}  ·  Lua 参数重绘 {after:F2}";
             var warn = result.Warnings.Count > 0
                 ? "\n\n注意：\n· " + string.Join("\n· ", result.Warnings)
                 : "";

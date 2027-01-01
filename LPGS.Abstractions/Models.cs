@@ -32,7 +32,7 @@ public sealed record FitSettingsDto
     public int MaxDimPercent { get; init; } = 100;
 
     /// <summary>
-    /// 图元内核（v2）。<c>hard</c> = 硬边二值（旧行为）；<c>cone</c> = 1−q 线性衰减。
+    /// 图元内核（v2）。hard 为硬边，cone 为 1−q 衰减，aa 为 1.4 的面积覆盖模式。
     /// 只有在 <see cref="FitCapabilities.SupportsKernelSelection"/> 为真的核上才生效。
     /// </summary>
     public string KernelId { get; init; } = "hard";
@@ -40,7 +40,7 @@ public sealed record FitSettingsDto
     /// <summary>分区预算策略（v2）。空 = 不分区的全局拟合。</summary>
     public IReadOnlyList<RegionSpecDto>? Regions { get; init; }
 
-    /// <summary>修复阶段的图元份额（v2），0~1。</summary>
+    /// <summary>修复阶段的图元份额（v2）。LPGS 实现限制到 0~0.6。</summary>
     public double RepairShare { get; init; } = 0.0;
 
     /// <summary>
@@ -56,7 +56,7 @@ public sealed record FitSettingsDto
 }
 
 /// <summary>
-/// 拟合输入：**只读像素缓冲**，RGBA8888，行优先，top-down。
+/// 拟合输入为只读 BGRA8888 缓冲，非预乘透明度，行优先，从上到下。Stride 是每行字节数。
 /// 缓冲在调用期间不得被外部修改（宿主保证）。
 /// </summary>
 public sealed record FitRequest(

@@ -77,7 +77,7 @@ public partial class AdvancedParamsDialog : Window
             {
                 string cur = Settings.Extra.TryGetValue(p.Key, out var v) && !string.IsNullOrWhiteSpace(v)
                     ? v
-                    : (p.DefaultValue ?? "");
+                    : p.Key == "kernel" ? Settings.KernelId : (p.DefaultValue ?? "");
                 ModelParamsPanel.Children.Add(BuildOneParam(p, cur));
                 any = true;
             }
@@ -109,7 +109,9 @@ public partial class AdvancedParamsDialog : Window
                     cb.SelectedValue = current;
                     cb.SelectionChanged += (_, _) =>
                     {
-                        if (cb.SelectedValue is string s) Settings.Extra[p.Key] = s;
+                        if (cb.SelectedValue is not string s) return;
+                        Settings.Extra[p.Key] = s;
+                        if (p.Key == "kernel") Settings.KernelId = s;
                     };
                     sp.Children.Add(cb);
                     break;
@@ -192,7 +194,9 @@ public partial class AdvancedParamsDialog : Window
         Settings.MaxDim = 500;
         Settings.UseCustomMaxDim = false;
         Settings.MaxDimPercent = 100;
-        Settings.KernelId = "hard";
+        Settings.KernelId = LpgsCoreHost.Current.Capabilities.Kernels?.Contains("aa") == true ? "aa" : "hard";
+        Settings.Extra.Clear();
+        BuildModelPanel();
         // 强制刷新绑定
         DataContext = null;
         DataContext = Settings;

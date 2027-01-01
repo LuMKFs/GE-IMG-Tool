@@ -215,8 +215,12 @@ internal static class CliCommandTable
             Help: "分区域的像素差 / 图元数 / 密度——用来看资源分布失衡，不是质量结论"));
         list.Add(new CommandDef("region.fit", fitting,
             c => c.Session.HasImage && c.Session.Fitting.ShapeCount > 0, RegionCommands.Fit,
-            Help: "把图元投进该区域做精度拟合（引擎在 ROI 内均匀撒小图元）；--shapes 顺带抬高目标",
+            Help: "在选定区域补画图元，--shapes 可提高目标总数",
             UnavailableHint: "当前没有图元，先 fit start 拟合出底子（region fit 是在已有图元上继续投）"));
+        list.Add(new CommandDef("region.refocus", fitting,
+            c => c.Session.HasImage && c.Session.Fitting.ShapeCount > 1, RegionCommands.Refocus,
+            Help: "定额精修，--ratio 默认 0.05。加 --dry-run 只预览，可用 --out 新文件.png 保存",
+            UnavailableHint: "先拟合至少两个图元并登记区域"));
         list.Add(new CommandDef("region.optimize", fitting,
             c => c.Session.Fitting.ShapeCount > 0, RegionCommands.Optimize,
             Help: "回收该区域内的冗余图元（只删不补）；--ratio 默认 0.3",
@@ -337,7 +341,8 @@ internal static class CliCommandTable
                   + "--zone-size 每多少个图元算一块/--zone-delay 块间空几帧（图元 > 5000 时默认开启，"
                   + "防止一次性铺满把沙箱卡死）；"
                   + "--pack off|inline|external 图元数据的落地方式（默认 inline：解码器内联进脚本，"
-                  + "数据体积约为明文的 1/4.25；external 需要把 geimg_pack.lua 一起映射进沙箱）"));
+                  + "external 需要把 geimg_pack.lua 一起映射进沙箱）。"
+                  + "--pack-quality detail|compact 位置与尺寸精度，默认 detail 优先保留细线。"));
         list.Add(Planned("export.import", "T0-6", exporting));
         list.Add(Planned("export.validate", "T0-6", exporting));
         list.Add(Planned("export.gia", "T0-6", exporting));

@@ -1,0 +1,21 @@
+[
+  {
+    "group": "winged-illustration",
+    "title": "插画整图",
+    "reference": "hard/target.png",
+    "a": "hard/preview.png",
+    "b": "aa/preview.png",
+    "labelA": "硬边",
+    "labelB": "抗锯齿"
+  },
+  {
+    "group": "winged-illustration",
+    "title": "人物眼睛",
+    "reference": "hard/target.png",
+    "a": "hard/preview.png",
+    "b": "aa/preview.png",
+    "labelA": "硬边",
+    "labelB": "抗锯齿",
+    "roi": "366,114,75,39"
+  }
+]

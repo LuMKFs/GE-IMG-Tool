@@ -69,7 +69,7 @@ public sealed class GpssOptions
 
     internal void Validate()
     {
-        if (QPos <= 0 || QSize <= 0) throw new ArgumentException("GPSS: q_pos/q_size 必须为正");
+        if (!double.IsFinite(QPos) || !double.IsFinite(QSize) || QPos <= 0 || QSize <= 0) throw new ArgumentException("GPSS: q_pos/q_size 必须为正");
         if (PosCtx is not (1 or 4)) throw new ArgumentException("GPSS: pos_ctx 只支持 1 或 4");
         if (SizeCtx is not (1 or 3)) throw new ArgumentException("GPSS: size_ctx 只支持 1 或 3");
         if (HWCtx is not (1 or 4)) throw new ArgumentException("GPSS: h_wctx 只支持 1 或 4");
@@ -237,6 +237,7 @@ public static class GpssEncoder
     /// <summary>无符号量：4bit 树编 bit-length，其余低位直通。</summary>
     private static void UInt(RangeEncoder rc, int[] probs, int baseIdx, int value)
     {
+        if (value < 0) throw new ArgumentOutOfRangeException(nameof(value), "GPSS 无符号字段不能为负。");
         int nb = BitLen(value);
         if (nb > 15) throw new ArgumentOutOfRangeException(nameof(value), $"GPSS: 值 {value} 超出 15 位表示范围");
         Tree(rc, probs, baseIdx, 4, nb);
@@ -254,6 +255,61 @@ public static class GpssEncoder
 
     /// <summary>Python 语义的取模（结果符号随除数）。C# 的 <c>%</c> 语义不同，必须用这个。</summary>
     internal static double Mod(double a, double b) => a - b * Math.Floor(a / b);
+
+    // GPSS v1 writes a four-bit length. Position deltas use zigzag, so the
+    // safe range for either sign is half the width/height range. Select each
+    // grid independently and preserve the existing v1 wire format.
+    public static GpssOptions GeometryOptions(IReadOnlyList<GpssShape> shapes, bool precise)
+    {
+        double positionStep = precise ? .0625 : .5;
+        double sizeStep = precise ? .0625 : .25;
+        double previousX = 0, previousY = 0;
+        foreach (var s in shapes)
+        {
+            if (!double.IsFinite(s.X) || !double.IsFinite(s.Y) ||
+                !double.IsFinite(s.W) || !double.IsFinite(s.H) || s.W < 0 || s.H < 0)
+                throw new ArgumentOutOfRangeException(nameof(shapes), "图元坐标或尺寸无效。");
+            // Allow one rounding unit when two adjacent centers round apart.
+            double delta = Math.Max(Math.Abs(s.X - previousX), Math.Abs(s.Y - previousY));
+            while (delta > 16382 * positionStep || Math.Max(Math.Abs(s.X), Math.Abs(s.Y)) > int.MaxValue * .5 * positionStep)
+                positionStep *= 2;
+            while (Math.Max(s.W, s.H) > 32767 * sizeStep) sizeStep *= 2;
+            previousX = s.X;
+            previousY = s.Y;
+        }
+        return new GpssOptions { QPos = positionStep, QSize = sizeStep };
+    }
+
+    private readonly record struct Geometry(int X, int Y, int W, int H, int Rotation, int Bits);
+
+    private static Geometry Quantize(GpssShape s, GpssOptions o)
+    {
+        int x = checked((int)Math.Round(s.X / o.QPos));
+        int y = checked((int)Math.Round(s.Y / o.QPos));
+        int w = checked((int)Math.Round(s.W / o.QSize));
+        int h = checked((int)Math.Round(s.H / o.QSize));
+        if (s.Type == "circle") return new(x, y, w, w, 0, 8);
+
+        bool canon = o.RotMode == "canon";
+        double angle = Mod(s.RotDeg, canon ? 180.0 : 360.0);
+        if (canon && angle >= 90.0) { angle -= 90.0; (w, h) = (h, w); }
+        double span = canon ? 90.0 : 360.0;
+        double limit = (span / 90.0) * 2.62 * (w * o.QSize);
+        int bits = 8;
+        while (bits < 13 && (1 << bits) < limit) bits++;
+        double step = span / (1 << bits);
+        int value = Math.Min((int)Math.Round(angle / step), (1 << bits) - 1);
+        return new(x, y, w, h, value, bits);
+    }
+
+    /// <summary>使用与编码器相同的量化，恢复 Lua 解码器得到的源图像素坐标与角度。</summary>
+    public static GpssShape Project(GpssShape s, GpssOptions options)
+    {
+        var g = Quantize(s, options);
+        double step = (options.RotMode == "canon" ? 90.0 : 360.0) / (1 << g.Bits);
+        return s with { X = g.X * options.QPos, Y = g.Y * options.QPos,
+            W = g.W * options.QSize, H = g.H * options.QSize, RotDeg = g.Rotation * step };
+    }
 
     // ─────────────────────────────────────────────────────────── 主流程
 
@@ -275,8 +331,8 @@ public static class GpssEncoder
             Tree(rc, probs, b["type"], 2, tp);
 
             // ── 位置（相对前一个图元的残差）
-            int x = (int)Math.Round(s.X / o.QPos);
-            int y = (int)Math.Round(s.Y / o.QPos);
+            var geo = Quantize(s, o);
+            int x = geo.X, y = geo.Y;
             int cbx = Math.Min(o.PosCtx - 1, BitLen(zx) / 3) * 16;
             UInt(rc, probs, b["px"] + cbx, o.PosDelta ? Zig(x - prevX) : x);
             zx = Math.Abs(x - prevX);
@@ -286,45 +342,15 @@ public static class GpssEncoder
             prevX = x; prevY = y;
 
             // ── 尺寸 + 角度归一化
-            int w = (int)Math.Round(s.W / o.QSize);
-            int h = (int)Math.Round(s.H / o.QSize);
-            double th;
-            if (s.Type == "circle")
-            {
-                th = 0;
-            }
-            else if (o.RotMode == "canon")
-            {
-                th = Mod(s.RotDeg, 180.0);
-                if (th >= 90.0) { th -= 90.0; (w, h) = (h, w); }
-            }
-            else
-            {
-                th = Mod(s.RotDeg, 360.0);
-            }
-
+            int w = geo.W, h = geo.H;
             int tc = o.SizeCtx == 3 ? tp : 0;
             UInt(rc, probs, b["w"] + tc * 16, w);
-            int hFinal;
-            if (s.Type == "circle")
-            {
-                hFinal = w;      // 圆：h 恒等于 w，免码
-                th = 0;          // 圆：角度恒为 0，免码
-            }
-            else
+            if (s.Type != "circle")
             {
                 int hb = o.HWCtx > 1 ? Math.Min(o.HWCtx - 1, BitLen(w) / 3) : 0;
                 UInt(rc, probs, b["h"] + (tc * o.HWCtx + hb) * 16, h);
-                hFinal = h;
 
-                // 角度：位宽随尺寸自适应（大图元更细），保证角点误差 ~0.3px
-                double span = o.RotMode == "canon" ? 90.0 : 360.0;
-                double lim = (span / 90.0) * 2.62 * (w * o.QSize);
-                int nb = 8;
-                while (nb < 13 && (1 << nb) < lim) nb++;
-                double step = span / (1 << nb);
-                int v = Math.Min((int)Math.Round(th / step), (1 << nb) - 1);
-                int extra = nb - 8;
+                int extra = geo.Bits - 8, v = geo.Rotation;
                 Tree(rc, probs, b["rot"], 8, v >> extra);
                 rc.EncodeDirect(v & ((1 << extra) - 1), extra);
             }
@@ -351,7 +377,7 @@ public static class GpssEncoder
             {
                 "type" => tp,
                 "w16" => Math.Min(15, BitLen(w) * 2),
-                "h16" => Math.Min(15, BitLen(hFinal) * 2),
+                "h16" => Math.Min(15, BitLen(h) * 2),
                 _ => 0,
             };
             Tree(rc, probs, b["a"] + actx * 256, 8, s.A);

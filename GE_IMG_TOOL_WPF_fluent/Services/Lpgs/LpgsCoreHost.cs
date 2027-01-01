@@ -35,7 +35,7 @@ public static class LpgsCoreHost
     public static string? LoadError { get { EnsureLoaded(); return _error; } }
 
     /// <summary>true = 用的是外部插件；false = 内置实现。</summary>
-    public static bool HasPlugin => !_source.StartsWith("built-in", StringComparison.Ordinal);
+    public static bool HasPlugin => !Source.StartsWith("built-in", StringComparison.Ordinal);
 
     public static void EnsureLoaded()
     {
@@ -189,6 +189,15 @@ public static class LpgsCoreHost
     static void Load()
     {
         _error = null;
+
+        // Explicit built-in mode must agree across fitting, diagnostics, and
+        // dataset manifests even if a preferred or auto-discovered DLL exists.
+        if (LpgsFitBridge.ForceBuiltIn)
+        {
+            _current = new GE_IMG_Tool.Lpgs.LpgsPlugin().Create();
+            _source = "built-in";
+            return;
+        }
 
         var explicitPath = Environment.GetEnvironmentVariable(EnvVar);
         if (!string.IsNullOrWhiteSpace(explicitPath) && File.Exists(explicitPath))

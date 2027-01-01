@@ -16,32 +16,31 @@ namespace GE_IMG_Tool.Services.Lpgs;
 /// <b>核心负责计算</b>（返回图元列表）。这样切换算法时，图像处理与持久化一行都不用改。
 /// </para>
 /// <para>
-/// 默认关闭：只有设置环境变量 <c>GEIMG_LPGS_CORE=plugin</c> 才走这条路径，
-/// 方便与老路径逐张对照、出问题能立刻退回。
+/// 加载了插件时，新图使用插件。设置 <c>GEIMG_LPGS_CORE=builtin</c> 可强制使用内置核心。
 /// </para>
 /// </remarks>
 internal static class LpgsFitBridge
 {
     public const string SwitchEnvVar = "GEIMG_LPGS_CORE";
 
+    internal static bool UsesLegacyLpgs => Enabled && LpgsCoreHost.Current.Name == "LPGS"
+        && LpgsCoreHost.Current.Capabilities.Kernels?.Contains("aa") != true;
+
     /// <summary>
     /// 是否走算法核心：**有插件就用，没有就走原生引擎**。
     /// 想强制走原生：设 <c>GEIMG_LPGS_CORE=builtin</c>（排查问题用）。
     /// </summary>
-    public static bool Enabled
+    internal static bool ForceBuiltIn
     {
         get
         {
             var v = Environment.GetEnvironmentVariable(SwitchEnvVar);
-            if (v is not null && (v.Equals("builtin", StringComparison.OrdinalIgnoreCase)
-                               || v.Equals("off", StringComparison.OrdinalIgnoreCase)
-                               || v.Equals("0", StringComparison.OrdinalIgnoreCase)))
-                return false;
-
-            LpgsCoreHost.EnsureLoaded();
-            return LpgsCoreHost.HasPlugin;
+            return v is "0" || string.Equals(v, "builtin", StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(v, "off", StringComparison.OrdinalIgnoreCase);
         }
     }
+
+    public static bool Enabled => !ForceBuiltIn && LpgsCoreHost.HasPlugin;
 
     /// <summary>用外挂核心跑一次；返回与原生路径同构的结果。</summary>
     public static FitOutcome Run(FittingEngine engine, bool untilFull, long budgetMs,
@@ -60,7 +59,7 @@ internal static class LpgsFitBridge
             : new CancellationTokenSource(TimeSpan.FromMilliseconds(Math.Max(1, budgetMs)));
 
         // 契约进度 → CLI 进度（字段不同名，这里做一次翻译）
-        IProgress<LPGS.Abstractions.FitProgress>? progress = onProgress == null ? null : new Progress<LPGS.Abstractions.FitProgress>(p =>
+        IProgress<LPGS.Abstractions.FitProgress>? progress = onProgress == null ? null : new InlineProgress(p =>
             onProgress(new GE_IMG_Tool.Cli.FitProgress(
                 p.ShapeCount,
                 p.TargetShapes,
@@ -75,31 +74,56 @@ internal static class LpgsFitBridge
         // 把核心算出的图元装回引擎：之后的预览、落盘、导出全部沿用原路径
         engine.RebuildFromShapes(result.Shapes.Select(Map).ToList());
 
-        double n = Math.Max(1, (double)w * h * 3);
-        double rmse = Math.Sqrt(Math.Max(0, engine.TotalError) / n);
-        double improve = engine.InitialError > 0
-            ? (1.0 - engine.TotalError / engine.InitialError) * 100.0
-            : result.Stats.ImprovePercent;
+        bool timedOut = result.Stats.StopReason == "cancelled";
+        bool initial = !timedOut && dto.MaxShapes < engine.Settings.MaxShapes && result.Stats.StopReason == "target_reached";
 
         return new FitOutcome
         {
-            Phase = "done",
+            Phase = timedOut ? "timed_out" : initial ? "initial" : "done",
             ShapeCount = engine.ShapeCount,
             TargetShapes = engine.Settings.MaxShapes,
-            ImprovePercent = Math.Round(improve, 2),
-            Rmse = Math.Round(rmse, 4),
+            ImprovePercent = Math.Round(engine.Improvement, 2),
+            Rmse = Math.Round(engine.Rmse, 4),
             ElapsedMs = sw.ElapsedMilliseconds,
             Converged = result.Stats.StopReason == "converged",
-            TimedOut = result.Stats.StopReason == "cancelled",
+            InitialFitCompleted = initial,
+            TimedOut = timedOut,
+            NothingToFit = engine.ShapeCount == 0 && engine.InitialError == 0 && !timedOut,
         };
+    }
+
+    private sealed class InlineProgress(Action<LPGS.Abstractions.FitProgress> callback)
+        : IProgress<LPGS.Abstractions.FitProgress>
+    {
+        public void Report(LPGS.Abstractions.FitProgress value) => callback(value);
+    }
+
+    /// <summary>
+    /// The UI owns the engine and its bitmaps. Copy the input on that thread, solve in
+    /// isolation, and only import the resulting list if the same document is still open.
+    /// </summary>
+    public static Task<FitResult> FitNewImageAsync(Bitmap source, FittingSettings settings,
+        IProgress<LPGS.Abstractions.FitProgress> progress, CancellationToken token)
+    {
+        var core = LpgsCoreHost.Current;
+        var (pixels, w, h) = ToBgra(source);
+        var request = new FitRequest(pixels, w, h, w * 4, Map(settings, untilFull: false));
+        return Task.Run(() => core.Fit(request, progress, token));
+    }
+
+    public static void Import(FittingEngine engine, FitResult result)
+    {
+        bool initial = result.Stats.StopReason == "target_reached" && result.Shapes.Count < engine.Settings.MaxShapes;
+        engine.ImportFit(result.Shapes.Select(Map).ToList(), initial, result.Stats.StopReason == "converged");
     }
 
     static FitSettingsDto Map(FittingSettings s, bool untilFull) => new()
     {
-        MaxShapes = s.MaxShapes,
+        MaxShapes = untilFull || s.Regions is { Count: > 0 } ? s.MaxShapes :
+            Math.Max(1, (int)(s.MaxShapes * (1 - Math.Clamp(s.ReserveRatio, 0, 100) / 100.0))),
         Candidates = s.Candidates,
         Speed = s.Speed,
-        ReserveRatio = s.ReserveRatio,
+        ReserveRatio = untilFull ? s.ReserveRatio : 0,
         EnableCircle = s.EnableCircle,
         EnableEllipse = s.EnableEllipse,
         EnableLine = s.EnableLine,

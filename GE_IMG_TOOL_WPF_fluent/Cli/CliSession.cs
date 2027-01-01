@@ -29,7 +29,9 @@ internal sealed class CliSession
     /// agent 的高频实验不该污染用户在界面上的偏好（见方案 §11.5）。
     /// <c>fit start</c> 会把这个实例直接交给引擎，因此 advanced set 的值就地生效。
     /// </summary>
-    public FittingSettings FitSettings { get; set; } = new();
+    // New sessions match the WPF preview. Deserialization of an older FitSettings
+    // object keeps the contract's legacy hard kernel unless it saved another choice.
+    public FittingSettings FitSettings { get; set; } = new() { KernelId = "aa" };
 
     /// <summary>
     /// 拟合进度。**必须落盘**：命令台是"每条命令一个进程"，引擎对象活不过一次调用，

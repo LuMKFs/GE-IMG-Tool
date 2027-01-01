@@ -17,6 +17,21 @@ internal static class AdvancedCommands
 
     private static readonly List<KeyDef> Keys = new()
     {
+        new("kernel", "hard|aa|cone", "硬边、面积抗锯齿或柔和核。GE-IMG 椭圆导出建议 aa",
+            s => s.Extra.GetValueOrDefault("kernel", s.KernelId),
+            (s, v) => s.KernelId = s.Extra["kernel"] = Choice(v, "kernel", "hard", "aa", "cone")),
+        new("strategy", "detail|classic", "沿轮廓拟合，或使用 1.3 经典搜索",
+            s => s.Extra.GetValueOrDefault("strategy", "detail"),
+            (s, v) => s.Extra["strategy"] = Choice(v, "strategy", "detail", "classic")),
+        new("refine", "off|normal|high", "按图层遮挡关系重新求解几何、颜色和透明度",
+            s => s.Extra.GetValueOrDefault("refine", "normal"),
+            (s, v) => s.Extra["refine"] = Choice(v, "refine", "off", "normal", "high")),
+        new("matte", "continuous|cutout", "保留半透明渐变，或按 alpha-threshold 裁去淡边",
+            s => s.Extra.GetValueOrDefault("matte", "continuous"),
+            (s, v) => s.Extra["matte"] = Choice(v, "matte", "continuous", "cutout")),
+        new("seed", "int|auto", "固定随机种子，便于复现。auto 每次随机",
+            s => s.Seed?.ToString(CultureInfo.InvariantCulture) ?? "auto",
+            (s, v) => s.Seed = v == "auto" ? null : ParseInt(v, "seed", int.MinValue, int.MaxValue)),
         new("circle", "on/off", "形状选择：圆形（默认 on）",
             s => OnOff(s.EnableCircle), (s, v) => s.EnableCircle = ParseOnOff(v, "circle")),
         new("ellipse", "on/off", "形状选择：椭圆（默认 on）",
@@ -24,7 +39,7 @@ internal static class AdvancedCommands
         new("line", "on/off", "形状选择：直线（默认 on）。描边类图像不要关掉它",
             s => OnOff(s.EnableLine), (s, v) => s.EnableLine = ParseOnOff(v, "line")),
 
-        new("candidates", "int", "每帧尝试的候选形状数，越大精度越高但越慢（默认 64）",
+        new("candidates", "int", "每个图元的候选搜索预算，增大后通常更慢（默认 64）",
             s => Num(s.Candidates), (s, v) => s.Candidates = ParseInt(v, "candidates", 1, 4096)),
         new("speed", "int", "每帧**做成**多少个图元（每帧另有 25ms 上限兜住 CPU），越大越快但 CPU 占用越高（默认 5）",
             s => Num(s.Speed), (s, v) => s.Speed = ParseInt(v, "speed", 1, 200)),
@@ -32,21 +47,18 @@ internal static class AdvancedCommands
             + "它决定了初步拟合只跑到目标的百分之多少，见方案 §1.2",
             s => Num(s.ReserveRatio), (s, v) => s.ReserveRatio = ParseInt(v, "reserve-ratio", 0, 50)),
 
-        new("preserve-transparency", "on/off", "透明区域参与拟合时按背景色处理（默认 off）",
+        new("preserve-transparency", "on/off", "保留原图透明度。细节模式同时比较黑白底上的颜色（默认 off）",
             s => OnOff(s.PreserveTransparency), (s, v) => s.PreserveTransparency = ParseOnOff(v, "preserve-transparency")),
-        new("alpha-threshold", "int", "小于该透明度的像素视为透明背景 0-255（默认 128）",
+        new("alpha-threshold", "int", "用于 matte=cutout 或经典搜索，范围 0-255（默认 128）",
             s => Num(s.AlphaThreshold), (s, v) => s.AlphaThreshold = ParseInt(v, "alpha-threshold", 0, 255)),
         new("bg-color", "black|white|transparent", "背景颜色（默认 black）",
             s => BgName(s.BgColorIndex), (s, v) => s.BgColorIndex = ParseBg(v)),
 
-        new("alternate-bg", "on/off", "拟合过程中周期性切换黑底/白底（默认 off）。"
-            + "开启会显著变慢：它会让历史图元反复全量重放",
+        new("alternate-bg", "on/off", "细节模式同时比较黑白底，经典模式交替切换底色（默认 off）",
             s => OnOff(s.UseAlternateBg), (s, v) => s.UseAlternateBg = ParseOnOff(v, "alternate-bg")),
         new("alternate-interval", "int", "每添加 N 个形状切换一次底色，建议 20-50（默认 30）",
             s => Num(s.AlternateInterval), (s, v) => s.AlternateInterval = ParseInt(v, "alternate-interval", 1, 10000)),
-        new("edge-aware", "on/off", "仅在透明边缘区域内拟合，避免形状跨出边界。"
-            + "开了之后候选尺寸受边界限制、只能用更小的图元，覆盖同样面积需要更多图元；"
-            + "实测不慢（被否决的候选不花评估成本），但同样图元数下内部会更糊（默认 off）",
+        new("edge-aware", "on/off", "添加 3% 边距并加重透明区溢色惩罚（默认 off）",
             s => OnOff(s.EdgeAwareMode), (s, v) => s.EdgeAwareMode = ParseOnOff(v, "edge-aware")),
 
         new("max-dim", "int", "默认边长限制；0 表示不缩放（受 4096 硬上限保护）（默认 500）。"
@@ -108,10 +120,33 @@ internal static class AdvancedCommands
             throw CliFailureException.Usage($"未知参数: {key}", "用 advanced list 查看全部参数");
 
         var s = c.Session.FitSettings;
+        bool previouslyPadded = s.EdgeAwareMode;
+        string previousValue = def.Get(s);
+        if (def.Key == "kernel" && value.Equals("aa", StringComparison.OrdinalIgnoreCase)
+            && s.Extra.GetValueOrDefault("strategy") == "classic")
+            throw CliFailureException.Usage("经典搜索支持 hard 和 cone。使用 aa 请先 advanced set strategy detail");
         def.Set(s, value);   // 取值非法时抛参数错误
+        if (def.Key == "strategy" && s.Extra["strategy"] == "classic"
+            && s.Extra.GetValueOrDefault("kernel", s.KernelId) == "aa")
+        {
+            s.KernelId = s.Extra["kernel"] = "hard";
+            c.Warn("经典搜索支持 hard 和 cone，已切换到 hard。");
+        }
+        if (s.EdgeAwareMode != previouslyPadded && c.Session.SourceImage is { } source)
+        {
+            var shapes = c.Store.LoadShapes(c.Session.Name);
+            if (shapes.Count > 0)
+            {
+                int padding = (int)Math.Ceiling(FittingEngine.GateLongEdge(source.Width, source.Height, s) * .03);
+                int shift = s.EdgeAwareMode ? padding : -padding;
+                foreach (var shape in shapes) { shape.X += shift; shape.Y += shift; }
+                c.Store.SaveShapes(c.Session.Name, shapes);
+                c.Warn("画布边距变化，已平移原有图元以保持源图坐标。");
+            }
+        }
 
         // 分辨率三项会改变引擎的缩放，已有图元不再对应新分辨率，必须清掉
-        if (def.Key is "max-dim" or "use-custom-max-dim" or "max-dim-percent")
+        if (def.Key is ("max-dim" or "use-custom-max-dim" or "max-dim-percent") && def.Get(s) != previousValue)
         {
             if (c.Store.LoadShapes(c.Session.Name).Count > 0)
             {
@@ -131,6 +166,13 @@ internal static class AdvancedCommands
     // ── 取值解析 ────────────────────────────────────────────────
 
     private static string OnOff(bool v) => v ? "on" : "off";
+
+    private static string Choice(string raw, string key, params string[] options)
+    {
+        string value = raw.Trim().ToLowerInvariant();
+        return options.Contains(value) ? value :
+            throw CliFailureException.Usage($"{key} 仅支持 {string.Join(" / ", options)}");
+    }
 
     private static string Num(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 

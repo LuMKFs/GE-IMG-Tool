@@ -18,15 +18,24 @@
             <!-- 拟合方式 -->
             <Border Style="{StaticResource PclTitleCard}" Margin="0,0,0,8">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource PclCardTitle}" Text=" 拟合方式"/>
+                    <DockPanel>
+                        <TextBlock Style="{StaticResource PclCardTitle}" Text=" 拟合方式"/>
+                        <TextBlock Text="{Binding KernelSummary}" HorizontalAlignment="Right" Margin="4,0,6,0"
+                                   FontSize="12" Foreground="{DynamicResource AccentLightBrush}"/>
+                    </DockPanel>
                     <RadioButton Margin="6,2"
                                  GroupName="FitMode"
-                                 Content="标准拟合"
+                                 Content="标准拟合 · 插画与场景"
+                                 IsEnabled="{Binding CanStart}"
                                  IsChecked="{Binding IsTransparentMode, Converter={StaticResource InvBool}}"/>
                     <RadioButton Margin="6,2"
                                  GroupName="FitMode"
-                                 Content="透明底【推荐】"
+                                 Content="透明底 · 图标与立绘"
+                                 IsEnabled="{Binding CanStart}"
                                  IsChecked="{Binding IsTransparentMode}"/>
+                    <CheckBox Margin="6,2" Content="换图时自动识别透明度"
+                              ToolTip="只在加载新图片时选择模式，之后仍可手动切换。"
+                              IsEnabled="{Binding CanStart}" IsChecked="{Binding DetectAlphaOnLoad}"/>
                 </StackPanel>
             </Border>
 
@@ -47,7 +56,7 @@
                                  HorizontalContentAlignment="Center" Padding="2,4"/>
                     </Grid>
 
-                    <TextBlock Text="可以在拟合的不同阶段修改目标形状数，来进行细致操作"
+                    <TextBlock Text="{Binding ReserveHint}"
                                Margin="6,0,6,2"
                                FontSize="12"
                                Opacity="0.8"
@@ -133,7 +142,7 @@
                                        FontSize="20" FontWeight="SemiBold"
                                        Foreground="{DynamicResource AccentLightBrush}"
                                        HorizontalAlignment="Center"/>
-                            <TextBlock Text="匹配%"
+                            <TextBlock Text="误差降幅%"
                                        FontSize="12"
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        HorizontalAlignment="Center"/>
@@ -143,16 +152,32 @@
                                        FontSize="20" FontWeight="SemiBold"
                                        Foreground="{DynamicResource AccentLightBrush}"
                                        HorizontalAlignment="Center"/>
-                            <TextBlock Text="均方误差"
+                            <TextBlock Text="RMSE"
                                        FontSize="12"
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        HorizontalAlignment="Center"/>
                         </StackPanel>
                     </UniformGrid>
-                    <ProgressBar Value="{Binding Progress}"
+                    <ProgressBar Value="{Binding Progress}" ToolTip="当前图元数量占目标的比例"
                                  Maximum="100"
                                  Height="7"
                                  Margin="6,4"/>
+                    <Grid Margin="6,5,6,0" Background="Transparent" ToolTipService.ShowDuration="30000">
+                        <Grid.ToolTip>
+                            <ToolTip>
+                                <StackPanel MaxWidth="380">
+                                    <Image Source="{Binding ErrorMap}" MaxHeight="250" Stretch="Uniform"/>
+                                    <TextBlock Text="{Binding VisualDetail}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </ToolTip>
+                        </Grid.ToolTip>
+                        <TextBlock Text="导出感知分" VerticalAlignment="Center" FontSize="13"/>
+                        <TextBlock Text="{Binding VisualScore}" HorizontalAlignment="Right" FontSize="17"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource AccentLightBrush}"/>
+                    </Grid>
+                    <Button Style="{StaticResource PclTonalButton}" Content="原图对比与误差图"
+                            Command="{Binding ReviewExportCommand}" IsEnabled="{Binding ReviewReady}"
+                            Margin="6,4,6,0" Padding="8,6" HorizontalAlignment="Stretch"/>
                 </StackPanel>
             </Border>
 
@@ -161,7 +186,8 @@
                 <StackPanel>
                     <TextBlock Style="{StaticResource PclCardTitle}" Text=" 拓展操作"/>
                     <Button Style="{StaticResource PclTonalButton}"
-                            Content="全局对象数量优化"
+                            Content="全局精简 20% 图元"
+                            ToolTip="优先移除对最终画面影响较小的图元。精简后可撤销。"
                             Command="{Binding OptimizeCommand}"
                             Margin="6,2" Padding="4,8"
                             HorizontalAlignment="Stretch"/>
@@ -170,13 +196,16 @@
                             Command="{Binding AutoPrecisionCommand}"
                             Margin="6,2" Padding="4,8"
                             HorizontalAlignment="Stretch"/>
+                    <TextBlock Text="{Binding SelectionText}" Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap" FontSize="12" Margin="6,7,6,4"/>
                     <Button Style="{StaticResource PclOutlinedButton}"
                             Content="[1] 框选区域"
                             Command="{Binding SelectRoiCommand}"
                             Margin="6,2" Padding="4,8"
                             HorizontalAlignment="Stretch"/>
                     <Button Style="{StaticResource PclOutlinedButton}"
-                            Content="[2.1] 框选范围优化"
+                            Content="[2.1] 框选精简 30% 图元"
+                            ToolTip="只移除中心位于选区内的图元。选区会保留，可继续精修。"
                             Command="{Binding RoiOptimizeCommand}"
                             Margin="6,2" Padding="4,8"
                             HorizontalAlignment="Stretch"/>

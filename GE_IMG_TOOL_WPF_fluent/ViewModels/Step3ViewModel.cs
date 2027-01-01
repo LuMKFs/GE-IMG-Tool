@@ -4,14 +4,26 @@ using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GE_IMG_Tool.Services;
+using GE_IMG_Tool.Services.Lpgs;
 
 namespace GE_IMG_Tool.ViewModels;
 
 public partial class Step3ViewModel : ObservableObject
 {
     private readonly SharedState _state;
+    private CancellationTokenSource? _pluginRun;
+    private CancellationTokenSource? _reduction;
+    private int _qualityRevision;
     private int _fitCount = 0;
     private int _optimizeCount = 0;
+
+    [ObservableProperty] private bool _detectAlphaOnLoad;
+
+    partial void OnDetectAlphaOnLoadChanged(bool value)
+    {
+        LocalProfile.Current.DetectAlphaOnLoad = value;
+        LocalProfile.Save();
+    }
 
     [ObservableProperty]
     private bool _isTransparentMode = true;
@@ -23,10 +35,10 @@ public partial class Step3ViewModel : ObservableObject
     /// </summary>
     partial void OnIsTransparentModeChanged(bool value)
     {
-        if (!value) return;
-        UseAlternateBg = true;
-        var s = _state?.Engine?.Settings;
-        if (s != null) s.EdgeAwareMode = true;
+        if (value) BgColorIndex = 2;
+        else if (BgColorIndex == 2) BgColorIndex = 0;
+        UseAlternateBg = value;
+        OnPropertyChanged(nameof(BgColorText));
     }
 
     [ObservableProperty]
@@ -40,7 +52,7 @@ public partial class Step3ViewModel : ObservableObject
     [ObservableProperty]
     private int _alternateInterval = 30;
 
-    public string BgColorText => _bgColorIndex switch
+    public string BgColorText => BgColorIndex switch
     {
         0 => "黑色",
         1 => "白色",
@@ -99,6 +111,10 @@ public partial class Step3ViewModel : ObservableObject
     [ObservableProperty]
     private double _rmse;
 
+    [ObservableProperty] private string _visualScore = "—";
+    [ObservableProperty] private string _visualDetail = "拟合结束后评估导出预览";
+    [ObservableProperty] private BitmapSource? _errorMap;
+
     [ObservableProperty]
     private int _progress;
 
@@ -124,8 +140,28 @@ public partial class Step3ViewModel : ObservableObject
     /// <summary>开始/继续按钮文本</summary>
     public string StartButtonText => IsPaused ? "▶ 继续" : "▶ 开始";
 
+    public string ReserveHint => LocalProfile.Current.ReserveRatio > 0
+        ? $"初步拟合预留 {LocalProfile.Current.ReserveRatio:0.#}%。点击「自动高精度拟合」可用完剩余图元。"
+        : "初步拟合使用全部预算。增加目标形状数后可继续精修。";
+
+    public string KernelSummary
+    {
+        get
+        {
+            var core = LpgsCoreHost.Current;
+            var settings = _state.Engine.Settings;
+            string mode = settings.Extra.GetValueOrDefault("kernel", settings.KernelId) switch
+            {
+                "aa" when settings.Extra.GetValueOrDefault("strategy") != "classic" => "抗锯齿",
+                "cone" => "柔和",
+                _ => "锐利"
+            };
+            return $"{core.Name} {core.Version} · {mode}";
+        }
+    }
+
     public bool CanStart => !IsRunning;
-    public bool CanPause => IsRunning;
+    public bool CanPause => IsRunning && _pluginRun?.IsCancellationRequested != true && _reduction?.IsCancellationRequested != true;
     public bool CanClear => !IsRunning && ShapeCount > 0;
     public bool CanUndo => !IsRunning && _state.Engine.CanUndo;
     public bool CanRedo => !IsRunning && _state.Engine.CanRedo;
@@ -134,17 +170,26 @@ public partial class Step3ViewModel : ObservableObject
     {
         _state = state;
         var engine = _state.Engine;
+        var p = LocalProfile.Current;
+        if (!engine.HasImage)
+        {
+            var kernels = LpgsCoreHost.Current.Capabilities.Kernels;
+            engine.Settings.KernelId = p.LpgsKernel != null && kernels?.Contains(p.LpgsKernel) == true
+                ? p.LpgsKernel : kernels?.Contains("aa") == true ? "aa" : "hard";
+            engine.Settings.Extra = p.LpgsOptions == null ? new() : new(p.LpgsOptions);
+            engine.Settings.Extra.Remove("kernel");
+        }
         engine.OnProgress += OnEngineProgress;
         engine.OnCompleted += OnEngineCompleted;
         engine.OnOptimizeCompleted += OnEngineOptimizeCompleted;
 
         // 从本地 profile 恢复拟合参数
-        var p = LocalProfile.Current;
         // 恢复旧配置时不要因为历史值弹窗：只保留常驻提示
         _suppressCapWarning = true;
         MaxShapes = p.MaxShapes;
         _suppressCapWarning = false;
         PrecisionAddCount = p.PrecisionAddCount;
+        _detectAlphaOnLoad = p.DetectAlphaOnLoad ?? (p.IsTransparentMode && p.BgColorIndex == 2);
         BgColorIndex = p.BgColorIndex;
         IsTransparentMode = p.IsTransparentMode;
         // 透明底模式下这两项默认开（历史行为）
@@ -157,19 +202,21 @@ public partial class Step3ViewModel : ObservableObject
         bool justLoaded = false;
         if (!_state.Engine.HasImage && _state.SourceImage != null)
         {
+            if (DetectAlphaOnLoad)
+            {
+                IsTransparentMode = Cli.AlphaProbe.Analyze(_state.SourceImage, 255).HasTransparentPixels;
+                BgColorIndex = IsTransparentMode ? 2 : (LocalProfile.Current.BgColorIndex == 1 ? 1 : 0);
+                UseAlternateBg = IsTransparentMode;
+                OnPropertyChanged(nameof(BgColorText));
+            }
             ApplyEngineSettings();
-            var tmpPath = System.IO.Path.Combine(
-                System.IO.Path.GetTempPath(), $"geimg_src_{Guid.NewGuid():N}.png");
             try
             {
-                _state.SourceImage.Save(tmpPath, System.Drawing.Imaging.ImageFormat.Png);
-                _state.Engine.LoadImage(tmpPath);
+                _state.Engine.LoadImage(_state.SourceImage);
+                InvalidateQuality();
                 justLoaded = true;
             }
-            catch
-            {
-                // 忽略加载失败
-            }
+            catch (Exception ex) { App.LogCrash("Step3.LoadImage", ex); }
         }
         RefreshStats();
         if (justLoaded) NotifyResizeToast();
@@ -185,29 +232,10 @@ public partial class Step3ViewModel : ObservableObject
         s.Speed = p.Speed;
         s.ReserveRatio = p.ReserveRatio;
         s.AlphaThreshold = p.AlphaThreshold;
-        s.EdgeAwareMode = p.EdgeAwareMode || IsTransparentMode;
+        s.EdgeAwareMode = IsTransparentMode ? p.TransparentEdgeAware : p.EdgeAwareMode;
         s.BgColorIndex = BgColorIndex;
         s.UseAlternateBg = UseAlternateBg;
         s.AlternateInterval = AlternateInterval;
-        s.MaxDim = p.MaxDim;
-        s.UseCustomMaxDim = p.UseCustomMaxDim;
-        s.MaxDimPercent = p.MaxDimPercent;
-    }
-
-    private void LoadAdvancedSettingsFromProfile()
-    {
-        var p = LocalProfile.Current;
-        var s = _state.Engine.Settings;
-        s.MaxShapes = p.MaxShapes;
-        s.Candidates = p.Candidates;
-        s.Speed = p.Speed;
-        s.ReserveRatio = p.ReserveRatio;
-        s.PreserveTransparency = p.IsTransparentMode;
-        s.BgColorIndex = p.BgColorIndex;
-        s.AlphaThreshold = p.AlphaThreshold;
-        s.EdgeAwareMode = p.EdgeAwareMode || p.IsTransparentMode;
-        s.UseAlternateBg = p.UseAlternateBg || p.IsTransparentMode;
-        s.AlternateInterval = p.AlternateInterval;
         s.MaxDim = p.MaxDim;
         s.UseCustomMaxDim = p.UseCustomMaxDim;
         s.MaxDimPercent = p.MaxDimPercent;
@@ -224,12 +252,18 @@ public partial class Step3ViewModel : ObservableObject
         p.IsTransparentMode = s.PreserveTransparency;
         p.BgColorIndex = s.BgColorIndex;
         p.AlphaThreshold = s.AlphaThreshold;
-        p.EdgeAwareMode = s.EdgeAwareMode;
+        if (s.PreserveTransparency) p.TransparentEdgeAware = s.EdgeAwareMode;
+        else p.EdgeAwareMode = s.EdgeAwareMode;
+        p.DetectAlphaOnLoad = DetectAlphaOnLoad;
         p.UseAlternateBg = s.UseAlternateBg;
         p.AlternateInterval = s.AlternateInterval;
         p.MaxDim = s.MaxDim;
         p.UseCustomMaxDim = s.UseCustomMaxDim;
         p.MaxDimPercent = s.MaxDimPercent;
+        p.LpgsKernel = s.KernelId;
+        p.LpgsOptions = new(s.Extra);
+        OnPropertyChanged(nameof(KernelSummary));
+        OnPropertyChanged(nameof(ReserveHint));
         LocalProfile.Save();
 
         // 高级参数直接编辑 Engine.Settings；同步回页面字段，避免下次开始时旧值覆盖新设置。
@@ -244,6 +278,7 @@ public partial class Step3ViewModel : ObservableObject
     [RelayCommand]
     private void CycleBgColor()
     {
+        if (IsRunning) return;
         BgColorIndex = (BgColorIndex + 1) % 3; // 0=黑, 1=白, 2=透明
         IsTransparentMode = BgColorIndex == 2;
         OnPropertyChanged(nameof(BgColorText));
@@ -252,42 +287,15 @@ public partial class Step3ViewModel : ObservableObject
             UseAlternateBg, AlternateInterval);
     }
 
-    /// <summary>
-    /// 挑一个当前进程真能写的目录（本机 %TEMP% 与 %LOCALAPPDATA% 都可能被拒）。
-    /// 探法是实际写一个探针文件，不靠猜权限。
-    /// </summary>
-    private static string? PickWritableDir()
-    {
-        var candidates = new[]
-        {
-            AppContext.BaseDirectory,
-            System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GE_IMG_Tool"),
-            System.IO.Path.GetTempPath(),
-        };
-        foreach (var dir in candidates)
-        {
-            try
-            {
-                System.IO.Directory.CreateDirectory(dir);
-                var probe = System.IO.Path.Combine(dir, $".geimg_probe_{Guid.NewGuid():N}");
-                System.IO.File.WriteAllBytes(probe, new byte[] { 0 });
-                System.IO.File.Delete(probe);
-                return dir;
-            }
-            catch { /* 换下一个 */ }
-        }
-        return null;
-    }
-
     [RelayCommand]
     private void Start()
     {
         // 目标形状数小于当前形状数时报错（软件只增不减）
-        if (!ValidateTargetCount()) return;
+        if (IsRunning || !ValidateTargetCount()) return;
         ApplyEngineSettings();
-        if (IsPaused)
+        if (IsPaused && _state.Engine.IsPaused)
         {
+            InvalidateQuality();
             IsPaused = false;
             _state.Engine.Resume();
         }
@@ -301,23 +309,9 @@ public partial class Step3ViewModel : ObservableObject
             // 进入步骤 3 时图片已加载；如果还没加载则加载
             if (!_state.Engine.HasImage && _state.SourceImage != null)
             {
-                // 注意：本机 %TEMP%（= %LOCALAPPDATA%\Temp）对程序不可写，往那儿存会抛
-                // 「A generic error occurred in GDI+」（Image.Save 对不可写路径就报这个含糊错）。
-                // 所以按「exe 目录 → LocalAppData → 系统临时目录」的顺序挑第一个能写的。
-                var tmpPath = System.IO.Path.Combine(
-                    PickWritableDir() ?? System.IO.Path.GetTempPath(), $"geimg_src_{Guid.NewGuid():N}.png");
                 try
                 {
-                    // 不能直接 `_state.SourceImage.Save(...)`：这张图是从流里读进来的，
-                    // 源流关闭后 Save 必抛 GDI+「A generic error occurred」（实测 0x80004005）。
-                    // 先物化一份副本，彻底摆脱对源流的依赖，再写到临时文件。
-                    using (var copy = new Bitmap(_state.SourceImage))
-                    using (var ms = new System.IO.MemoryStream())
-                    {
-                        copy.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
-                        System.IO.File.WriteAllBytes(tmpPath, ms.ToArray());
-                    }
-                    _state.Engine.LoadImage(tmpPath);
+                    _state.Engine.LoadImage(_state.SourceImage);
                 }
                 catch (Exception ex)
                 {
@@ -341,9 +335,23 @@ public partial class Step3ViewModel : ObservableObject
                 RefreshCommandStates();
                 return;
             }
+            IsPaused = false;
+            InvalidateQuality();
+            if (_state.Engine.ShapeCount == 0 && _state.SourceImage is { } source)
+            {
+                // The transparency toggle can change padding since the source was loaded.
+                var size = FittingEngine.ComputeFitSize(source.Width, source.Height, _state.Engine.Settings);
+                if (_state.Engine.ImageWidth != size.Width || _state.Engine.ImageHeight != size.Height)
+                    _state.Engine.LoadImage(source);
+                if (LpgsFitBridge.Enabled)
+                {
+                    _ = RunPluginAsync(source);
+                    return;
+                }
+            }
             _state.Engine.Start();
         }
-        IsRunning = true;
+        IsRunning = _state.Engine.IsRunning;
         RefreshCommandStates();
     }
 
@@ -398,6 +406,18 @@ public partial class Step3ViewModel : ObservableObject
     [RelayCommand]
     private void Pause()
     {
+        if (_reduction != null)
+        {
+            _reduction.Cancel();
+            RefreshCommandStates();
+            return;
+        }
+        if (_pluginRun != null)
+        {
+            _pluginRun.Cancel();
+            RefreshCommandStates();
+            return;
+        }
         _state.Engine.Pause();
         IsRunning = false;
         IsPaused = true;
@@ -407,7 +427,12 @@ public partial class Step3ViewModel : ObservableObject
     [RelayCommand]
     private void Clear()
     {
+        if (IsRunning) return;
+        InvalidateQuality();
         _state.Engine.Clear();
+        _state.ResultImage?.Dispose();
+        _state.ResultImage = null;
+        ResultBitmap = null;
         _fitCount = 0;
         _optimizeCount = 0;
         IsRunning = false;
@@ -441,6 +466,7 @@ public partial class Step3ViewModel : ObservableObject
         IsRunning = false;
         IsPaused = false;
         RefreshCommandStates();
+        _ = UpdateQualityAsync();
         Controls.Toast.Show(message, Controls.Toast.ToastType.Success);
     }
 
@@ -468,28 +494,59 @@ public partial class Step3ViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void Optimize()
+    private Task Optimize() => ReduceLayers(.2, false);
+
+    private async Task ReduceLayers(double ratio, bool region)
     {
-        // 全局数量优化：移除20%形状，只删不补
-        _optimizeCount++;
-        UpdateIter();
-        _state.Engine.OptimizeExisting(0.2, false);
-        IsRunning = false;
+        if (IsRunning || _state.Engine.ShapeCount == 0 || (region && !HasSelection())) return;
+        using var cancel = new CancellationTokenSource();
+        _reduction = cancel;
+        IsRunning = true;
         IsPaused = false;
-        RefreshCommandStates();
+        try
+        {
+            int removed = await _state.Engine.OptimizeExistingAsync(ratio, region, cancel.Token);
+            if (_reduction != cancel) return;
+            if (removed != 0) _optimizeCount++;
+            UpdateIter();
+            Controls.Toast.Show(removed == 0 ? "没有可精简的图元。" : $"已按可见贡献精简 {removed} 个图元，可撤销。",
+                Controls.Toast.ToastType.Info);
+        }
+        catch (OperationCanceledException)
+        {
+            if (_reduction == cancel) Controls.Toast.Show("已取消精简，原图元已保留。", Controls.Toast.ToastType.Info);
+        }
+        catch (Exception ex)
+        {
+            App.LogCrash("Step3.Reduce", ex);
+            if (_reduction == cancel) Controls.Toast.Show("精简失败，请查看日志。", Controls.Toast.ToastType.Error);
+        }
+        finally
+        {
+            if (_reduction == cancel)
+            {
+                _reduction = null;
+                IsRunning = false;
+                RefreshCommandStates();
+            }
+        }
     }
 
     [RelayCommand]
     private void AutoPrecision()
     {
+        if (IsRunning) return;
         // 直接拟合到目标形状数；目标值小于当前形状数时报错
         if (!ValidateTargetCount()) return;
         _fitCount++;
         UpdateIter();
         // 同步目标值到引擎，addCount=0 表示直接拟合到该目标，不再叠加新增数
-        _state.Engine.Settings.MaxShapes = MaxShapes;
+        ApplyEngineSettings();
+        _state.Engine.SetPrecisionRoi(Rectangle.Empty);
+        NotifySelection();
+        InvalidateQuality();
         _state.Engine.StartPrecisionFit(0);
-        IsRunning = true;
+        IsRunning = _state.Engine.IsRunning;
         IsPaused = false;
         RefreshCommandStates();
     }
@@ -502,41 +559,49 @@ public partial class Step3ViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void RoiOptimize()
-    {
-        // 框选范围优化：仅优化ROI内的形状，只删不补
-        _optimizeCount++;
-        UpdateIter();
-        _state.Engine.OptimizeExisting(0.3, true);
-        IsRunning = false;
-        IsPaused = false;
-        RefreshCommandStates();
-    }
+    private Task RoiOptimize() => ReduceLayers(.3, true);
 
     [RelayCommand]
     private void RoiPrecision()
     {
+        if (IsRunning || !HasSelection()) return;
         // 直接拟合到目标形状数；目标值小于当前形状数时报错
         if (!ValidateTargetCount()) return;
         _fitCount++;
         UpdateIter();
         // 同步目标值到引擎，addCount=0 表示直接拟合到该目标，不再叠加新增数
-        _state.Engine.Settings.MaxShapes = MaxShapes;
+        ApplyEngineSettings();
+        InvalidateQuality();
         _state.Engine.StartPrecisionFit(0);
-        IsRunning = true;
+        IsRunning = _state.Engine.IsRunning;
         IsPaused = false;
         RefreshCommandStates();
+    }
+
+    private bool HasSelection()
+    {
+        if (_state.Engine.PrecisionRoi is { Width: > 0, Height: > 0 }) return true;
+        Controls.Toast.Show("请先在画布或对比窗口框选区域。", Controls.Toast.ToastType.Info);
+        return false;
     }
 
     [RelayCommand]
     private void OpenAdvanced()
     {
-        LoadAdvancedSettingsFromProfile();
-        var s = _state.Engine.Settings;
+        if (IsRunning) return;
+        ApplyEngineSettings();
+        // The dialog uses two-way bindings. Only publish the edited copy on confirmation.
+        var s = _state.Engine.Settings.Copy();
         int oldMaxDim = s.MaxDim; bool oldCustom = s.UseCustomMaxDim; int oldPct = s.MaxDimPercent;
         if (RequestOpenAdvanced?.Invoke(s) == true)
         {
             bool resChanged = s.MaxDim != oldMaxDim || s.UseCustomMaxDim != oldCustom || s.MaxDimPercent != oldPct;
+            if (s.Extra.GetValueOrDefault("strategy") == "classic" && s.KernelId == "aa")
+            {
+                s.KernelId = s.Extra["kernel"] = "hard";
+                Controls.Toast.Show("经典搜索支持锐利和柔和，已改用锐利。", Controls.Toast.ToastType.Info);
+            }
+            _state.Engine.Settings = s;
             SaveAdvancedSettingsToProfile();
             if (resChanged)
             {
@@ -551,12 +616,10 @@ public partial class Step3ViewModel : ObservableObject
     private void ReloadSourceImage()
     {
         if (_state.SourceImage == null) return;
-        var tmpPath = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(), $"geimg_src_{Guid.NewGuid():N}.png");
         try
         {
-            _state.SourceImage.Save(tmpPath, System.Drawing.Imaging.ImageFormat.Png);
-            _state.Engine.LoadImage(tmpPath);
+            InvalidateQuality();
+            _state.Engine.LoadImage(_state.SourceImage);
             RefreshStats();
             OnPropertyChanged(nameof(StartButtonText));
             NotifyResizeToast();
@@ -603,10 +666,11 @@ public partial class Step3ViewModel : ObservableObject
         {
             try
             {
+                if (!_state.Engine.IsRunning) return;
                 ShapeCount = shapes;
                 MatchPercent = pct;
                 Rmse = rmse;
-                Progress = progress;
+                Progress = Math.Clamp((int)(100.0 * shapes / Math.Max(1, MaxShapes)), 0, 100);
                 if (img != null)
                 {
                     // 只克隆一次：_resultBitmap 与 _state.ResultImage 共享同一引用
@@ -625,10 +689,59 @@ public partial class Step3ViewModel : ObservableObject
     {
         System.Windows.Application.Current?.Dispatcher.Invoke(() =>
         {
+            RefreshStats();
+            PublishEnginePreview();
+            _ = UpdateQualityAsync();
             IsRunning = false;
             IsPaused = false;
             RefreshCommandStates();
         });
+    }
+
+    private async Task RunPluginAsync(Bitmap source)
+    {
+        var engine = _state.Engine;
+        var document = engine.TargetImage;
+        using var run = new CancellationTokenSource();
+        _pluginRun = run;
+        IsRunning = true;
+        VisualDetail = "插件返回图元后更新预览";
+        var progress = new Progress<LPGS.Abstractions.FitProgress>(p =>
+        {
+            if (_pluginRun != run || engine.TargetImage != document) return;
+            ShapeCount = p.ShapeCount;
+            MatchPercent = p.ImprovePercent;
+            Rmse = p.Rmse;
+            Progress = (int)Math.Clamp(100.0 * p.ShapeCount / Math.Max(1, MaxShapes), 0, 100);
+        });
+        try
+        {
+            var result = await LpgsFitBridge.FitNewImageAsync(source, engine.Settings, progress, run.Token);
+            if (engine.TargetImage != document || _state.SourceImage != source) return;
+            LpgsFitBridge.Import(engine, result);
+            RefreshStats();
+            PublishEnginePreview();
+            IsPaused = result.Stats.StopReason == "cancelled" && engine.ShapeCount > 0;
+            _ = UpdateQualityAsync();
+            if (IsPaused)
+                Controls.Toast.Show("已保留插件图元。继续时由内置核心接着拟合。", Controls.Toast.ToastType.Info);
+        }
+        catch (Exception ex)
+        {
+            App.LogCrash("Step3.Plugin", ex);
+            InvalidateQuality();
+            RefreshStats();
+            Controls.Toast.Show($"插件拟合失败。{ex.Message}", Controls.Toast.ToastType.Error);
+        }
+        finally
+        {
+            if (_pluginRun == run)
+            {
+                _pluginRun = null;
+                IsRunning = false;
+                RefreshCommandStates();
+            }
+        }
     }
 
     private void OnEngineOptimizeCompleted()
@@ -638,6 +751,7 @@ public partial class Step3ViewModel : ObservableObject
             // 优化（只删不补）完成：刷新统计与预览，不弹"拟合完成"
             RefreshStats();
             PublishEnginePreview();
+            _ = UpdateQualityAsync();
             IsRunning = false;
             IsPaused = false;
             RefreshCommandStates();
@@ -646,12 +760,21 @@ public partial class Step3ViewModel : ObservableObject
 
     private void RefreshStats()
     {
+        NotifySelection();
         ShapeCount = _state.Engine.ShapeCount;
-        if (_state.Engine.InitialError > 0)
-        {
-            MatchPercent = (1 - _state.Engine.TotalError / _state.Engine.InitialError) * 100;
-        }
-        Progress = (int)Math.Clamp(MatchPercent, 0, 100);
+        MatchPercent = _state.Engine.Improvement;
+        Rmse = _state.Engine.Rmse;
+        Progress = Math.Clamp((int)(100.0 * ShapeCount / Math.Max(1, MaxShapes)), 0, 100);
+    }
+
+    public void LeaveDocument()
+    {
+        _reduction?.Cancel();
+        _reduction = null;
+        _pluginRun?.Cancel();
+        _pluginRun = null;
+        IsRunning = IsPaused = false;
+        InvalidateQuality();
     }
 
     private void UpdateIter() => IterText = $"拟合:{_fitCount} 优化:{_optimizeCount}";

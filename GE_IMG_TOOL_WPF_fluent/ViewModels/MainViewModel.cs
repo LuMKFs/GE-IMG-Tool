@@ -68,7 +68,7 @@ public partial class MainViewModel : ObservableObject
     public SettingsViewModel SettingsVM => _settingsVM ??= new SettingsViewModel(_state);
 
     public string Title => "GE-IMG Tool";
-    public string VersionText => $"v{App.Version}";
+    public string VersionText => $"v{App.Version} · 内置 LPGS 1.4.0";
 
     public MainViewModel()
     {
@@ -173,6 +173,7 @@ public partial class MainViewModel : ObservableObject
         }
         if (CurrentStep == 2)
         {
+            Step3.LeaveDocument();
             _state.Engine.Reset();
         }
         if (CurrentStep <= 0) return;
@@ -317,6 +318,7 @@ public partial class MainViewModel : ObservableObject
 
     private void ResetToHome()
     {
+        Step3.LeaveDocument();
         _state.Engine.Reset();
         _state.SourceImage?.Dispose();
         _state.SourceImage = null;

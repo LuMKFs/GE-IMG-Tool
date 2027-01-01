@@ -1961,7 +1961,7 @@ geimg set object-type ui_control
 geimg next
 
 # ── 2. 添加图片 ──
-geimg image add "C:\Users\MKFs\Pictures\1086334D5F1CF8DE7FBC8FBD75EEE0A8.jpg"
+geimg image add "C:\Images\illustration.jpg"
 geimg image info --json                 # 1080×1080, has_alpha=false  → 用 standard 模式
 geimg next
 

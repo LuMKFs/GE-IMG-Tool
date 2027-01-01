@@ -1,0 +1,157 @@
+<Window x:Class="GE_IMG_Tool.Views.QualityReviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="导出预览对比" Width="1130" Height="720" MinWidth="680" MinHeight="440"
+        Background="{DynamicResource BackgroundBrush}" WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False" UseLayoutRounding="True" PreviewKeyDown="OnKey">
+    <Window.Resources>
+        <DrawingBrush x:Key="Checker" TileMode="Tile" Viewport="0,0,20,20" ViewportUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#D0D4DC" Geometry="M0,0 H20 V20 H0 Z"/>
+                    <GeometryDrawing Brush="#F4F5F8" Geometry="M0,0 H10 V10 H0 Z M10,10 H20 V20 H10 Z"/>
+                </DrawingGroup>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
+    </Window.Resources>
+    <Grid Margin="22,18" TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,14">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <ComboBox x:Name="GeometryChoice" Width="136" Margin="0,0,16,0"
+                          AutomationProperties.Name="图元与 GPSS 量化预览" SelectionChanged="OnGeometry"
+                          ToolTip="按源图像素模拟 GPSS 的坐标、尺寸和角度取整。小图元数可能自动转为明文，实际导出分数见 metrics.json。">
+                    <ComboBoxItem Content="原始图元"/>
+                    <ComboBoxItem Content="GPSS 细线"/>
+                    <ComboBoxItem Content="GPSS 紧凑"/>
+                </ComboBox>
+                <CheckBox Content="显示误差" x:Name="HeatToggle" Margin="0,0,16,0" VerticalAlignment="Center"
+                          Checked="OnHeat" Unchecked="OnHeat"/>
+                <ComboBox Width="116" x:Name="Backdrop" SelectionChanged="OnBackdrop">
+                    <ComboBoxItem Content="棋盘格"/>
+                    <ComboBoxItem Content="白色背景"/>
+                    <ComboBoxItem Content="黑色背景"/>
+                </ComboBox>
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Text="导出预览对比" FontSize="21" FontWeight="SemiBold"/>
+                <TextBlock x:Name="Info" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+        </DockPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="224"/>
+            </Grid.ColumnDefinitions>
+            <Border CornerRadius="9" Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderLightBrush}" BorderThickness="1" Padding="12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid Margin="2,0,2,10">
+                        <TextBlock x:Name="BeforeLabel" Text="原图" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="ModeLabel" Text="导出预览" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Viewbox Grid.Row="1" Stretch="Uniform">
+                        <Grid x:Name="CompareArea" Background="{StaticResource Checker}" ClipToBounds="True"
+                              UseLayoutRounding="False" SnapsToDevicePixels="False"
+                              MouseLeftButtonDown="OnPress" MouseMove="OnDrag" MouseLeftButtonUp="OnRelease"
+                              MouseRightButtonDown="OnFull" LostMouseCapture="OnLostCapture" Cursor="SizeWE">
+                            <Image Stretch="Fill" x:Name="Before"/>
+                            <Image Stretch="Fill" x:Name="After"/>
+                            <Border x:Name="Divider" HorizontalAlignment="Left" Background="#FAFFFFFF"
+                                    BorderBrush="#90000000" IsHitTestVisible="False"/>
+                            <Border x:Name="RegionOutline" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                    BorderBrush="#FF72DBF8" Background="#30438BDC" Visibility="Collapsed"
+                                    IsHitTestVisible="False"/>
+                        </Grid>
+                    </Viewbox>
+                    <TextBlock x:Name="CanvasHint" Grid.Row="2" Margin="2,10,2,0" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </Grid>
+            </Border>
+            <Border Grid.Column="1" CornerRadius="9" Margin="12,0,0,0" Background="{DynamicResource CardBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderLightBrush}" BorderThickness="1" Padding="14">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <TextBlock x:Name="ScoreTitle" Text="导出感知分 · 全图" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="Total" FontSize="36" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentLightBrush}"/>
+                        <TextBlock Text="算法估计 · 满分 100" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock x:Name="ProposalDelta" Visibility="Collapsed" Margin="0,6,0,2"
+                                   Foreground="{DynamicResource AccentLightBrush}" FontSize="12" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="Personal" Visibility="Collapsed" Margin="0,5,0,0" FontWeight="SemiBold"/>
+                        <StackPanel Margin="0,7,0,0">
+                            <Button x:Name="ModelButton" Style="{StaticResource PclTonalButton}" Click="OnModel"
+                                    Padding="8,4" HorizontalAlignment="Left" Content="加载神经评估…"
+                                    ToolTip="选择本机 lpips-alex-v01.lpgsw。可用 Quality 的 export_alex.py 生成，模型无需联网运行。"/>
+                            <Grid x:Name="NeuralPanel" Visibility="Collapsed">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="LPIPS Alex ↓" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
+                                           ToolTip="学习得到的图像距离，越小越接近原图。独立于标准分。"/>
+                                <Button x:Name="PauseModel" HorizontalAlignment="Right" Padding="6,2"
+                                        Content="暂停" Click="OnPauseModel" Style="{StaticResource PclTextButton}"
+                                        ToolTip="暂时停用神经评估，保留标准分。"/>
+                                <TextBlock Grid.Row="1" x:Name="NeuralValue" FontSize="14" FontWeight="SemiBold"
+                                           TextWrapping="Wrap" Foreground="{DynamicResource AccentLightBrush}"/>
+                            </Grid>
+                        </StackPanel>
+                        <StackPanel x:Name="Bars" Margin="0,3,0,12"/>
+                        <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                        <TextBlock Text="换底误差 · RMSE" FontWeight="SemiBold" Margin="0,10,0,5"/>
+                        <TextBlock x:Name="ErrorValues" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="暖色表示偏差较大。双击放大，或按住 Shift 拖框选择精修区域。"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" FontSize="12" Margin="0,14,0,0"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button x:Name="Import" Style="{StaticResource PclTonalButton}" Content="导入盲测偏好"
+                                    ToolTip="读取本地 lpgs-votes.json 或 weights.json，单独显示个人评分。"
+                                    Click="OnLoadWeights" Padding="8,5"/>
+                            <Button x:Name="ResetWeights" Style="{StaticResource PclTextButton}" Content="清除"
+                                    ToolTip="清除个人评分，保留标准分。" Padding="6,5" Margin="5,0,0,0"
+                                    Click="OnResetWeights"/>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+        <Grid Grid.Row="2" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <WrapPanel Margin="0,-4,8,0">
+                <StackPanel Orientation="Horizontal" Margin="0,4,14,0">
+                    <Button x:Name="Locate" Content="定位最大误差" Style="{StaticResource PclTonalButton}" Click="OnLocate"/>
+                    <Button Content="全图" Style="{StaticResource PclOutlinedButton}" Click="OnFull" Margin="8,0,0,0"/>
+                </StackPanel>
+                <StackPanel x:Name="TransferTools" Visibility="Collapsed" Orientation="Horizontal" Margin="0,4,0,0">
+                    <ComboBox x:Name="TransferShare" SelectedIndex="0" Width="114"
+                              AutomationProperties.Name="移至选区的图元占总量比例" ToolTip="从选区外调配低贡献图元。总数不变，其他位置可能损失细节。">
+                        <ComboBoxItem Content="调配 5%"/>
+                        <ComboBoxItem Content="调配 10%"/>
+                        <ComboBoxItem Content="调配 15%"/>
+                    </ComboBox>
+                    <CheckBox x:Name="UseTarget" Content="对照原图" Visibility="Collapsed" VerticalAlignment="Center"
+                              Checked="OnHeat" Unchecked="OnHeat" Margin="4,0,6,0"/>
+                    <Button x:Name="Transfer" Style="{StaticResource PclTonalButton}" Content="定额精修预览"
+                            ToolTip="框选后，在图元总数不变的前提下预览选区增强。采用后可撤销。"
+                            Margin="8,0,0,0" Click="OnTransfer"/>
+                </StackPanel>
+            </WrapPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button x:Name="Apply" Content="设为精修区域" Style="{StaticResource PclFilledButton}" Click="OnApply"/>
+                <Button Content="关闭" Style="{StaticResource PclOutlinedButton}" IsCancel="True" Margin="8,0,0,0"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

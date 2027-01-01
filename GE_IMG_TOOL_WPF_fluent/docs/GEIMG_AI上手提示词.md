@@ -138,6 +138,8 @@ review status --json                                  # can_finish 为真才算�
 fit status --json        # 图元数、phase、rmse（只是导航信息）
 fit resume               # 接着已有图元继续跑到目标
 fit clear --yes          # 清空图元（要减少图元只能这样，或走 region optimize 只删不补）
+region refocus <名> --ratio 0.05 --dry-run --out check.png  # 保持总数，先看调配方案，用未占用的文件名
+region refocus <名> --ratio 0.05  # 采用，写回当前会话；先保存原方案
 region optimize <名> --ratio 0.3   # 回收该区域的冗余图元（只删不补）
 fit-sweep --corpus <图目录> --out <结果目录> --shapes 100,200,400   # 批量定档位
 ai.begin / ai.end / gui.open       # 让旁观的人看到"AI 正在操作"，见第七节
@@ -168,7 +170,7 @@ export dataset --out out/character --prefab-id 12 --asset-id 88
 - `--prefab-id` / `--asset-id` 是**编辑器里才有**的绑定参数，不填也能导出，但脚本跑不起来；
   产物里的 `lua/README.md` 写了怎么找它们。
 - 坐标是**源图像素**；要放到别的画布上就改 `lua` 里的 `CFG`（scale / offsetX / offsetY / sourceHeight），
-  **不用重新导出**。那套映射还没在沙箱里实测过（`manifest.canvas.verified = false`）。
+  **不用重新导出**。已在[千星沙箱实测](LPGS_1.4_千星沙箱实测.md)中验证 1600 × 900 父画布、中心锚点、1120 × 630 目标框所用的偏移 (−560, −315)。其他项目需先核对父级原点，保留默认 `manifest.canvas.verified = false`。验收时同时检查画框外溢与退出销毁警告。
 - 想接着补精度：用 `metrics.json` 的 `worst_tiles` → `region add` → `region fit`，
   再导出一次（不要整体加图元）。
 
@@ -241,46 +243,37 @@ fit shapes 3000        # 一个角色/一张立绘的**总量**，不是每个�
 而是必须配上一整套"每帧别全写"的省法（降频、位移小于阈值不写、视点没变就跳过），
 否则一进关卡就掉帧。**先 3000 起步，效果不够再加**——加之前先看 5.3 的杠杆顺序。
 
-### 5.2 其他参数的起点
+### 5.2 LPGS 1.4 参数起点
+
+透明图标和立绘可以用以下设置。普通插画改用 `fit mode standard` 和 `advanced set edge-aware off`。
 
 ```bash
-advanced set max-dim 1000        # 细线/小字多就调大；大图会很慢，见 5.3
+advanced set strategy detail
+advanced set kernel aa
+advanced set refine normal
+advanced set matte continuous
+advanced set max-dim 800
 advanced set edge-aware on
-fit mode transparent             # 透明底图必须用这个
-fit shapes 3000
-fit start --until full --ack-high-res   # 拟合分辨率长边 > 500 才需要这个开关
+fit mode transparent
+fit shapes 1600
+fit start --until full --ack-high-res
 ```
 
-下面这些是我们标定出的**起点与拐点**，不是必须照抄的判决：
+细节搜索会同时比较黑白两种底色。透明投影和外发光通常适合 `continuous`。如需明确丢弃阈值以下的半透明像素，再选 `advanced set matte cutout`。
 
-| 结论 | 数据（我们的机器、我们的素材） |
+### 5.3 如何判断值得把时间花在哪里
+
+| 现象 | 建议 |
 |---|---|
-| **图元总数是主旋钮** | 见 5.1 |
-| **透明底图必须用 `fit mode transparent`** | 标准模式会把透明区当黑色内容，深色内容整个消失 |
-| **深色内容多时开 `alternate-bg`（间隔 40）** | 不开：深色披风与黑字完全没被画出来（rmse 67.5）；同图元数降到 38.1 |
-| **透明立绘建议开 `edge-aware`** | 同 800 图元：不开 rmse 30.4 但耗时 159 秒且图元越出剪影；开了 33.2、45 秒、紧贴剪影。数值差约 9%，**快 3.5 倍** |
-| **区域定向 ≫ 整体加图元** | 同一块人脸：定向 +300 该区降 51%；均匀 +400 只降 11% |
-| **`reserve-ratio` 基本不用调** | 20/35/50 三档 rmse 33.20/32.51/33.35，差异在噪声内（重复跑本身就有 1~2% 波动）。想省事就设 0（一次跑满） |
-| **先全局跑满再动区域** | 停在 80% 就转区域：rmse 从 40.3 变成 60.1（做坏了）。`region fit` 会拦你，除非加 `--force` |
-| 最细特征在拟合分辨率下要留 2~3 px | 8 px 高的小字在 max-dim 500 下不成形，1000 下能看出笔画 |
+| 人物整体能辨认，只差眼睛或发饰 | 先完成全图。用 `region add` 登记源图像素框，接着 `region fit` 提高上限。新增图元中心在框内，边缘可能伸出 |
+| 窗框、眼线、小字在输入上已模糊 | 新建会话提高 `max-dim`，在拟合尺寸下重新检查。改分辨率会清空图元 |
+| 想在同一预算下挖掘细节 | 对照 `refine normal` 与 `high`，以实测效果和耗时为准 |
+| 速度不足 | 先缩小拟合分辨率或将 `candidates` 从 64 调到 32。低预算可比较 `refine off` |
+| 不能再增加图元，但眼部还需要细化 | 在细节模式做完全局拟合。先用 `region refocus face --ratio 0.05 --dry-run --out eyes.png`，核对区域与整体前后分数。确定采用时用同样参数，去掉 `--dry-run` 与 `--out eyes.png` |
+| 游戏侧控件压力太大 | 先留存全量导出，再用 `optimize global` 或 `region optimize` 按图层贡献精简 |
+| 预览清楚，Lua 边缘变粗 | 对照 `preview.png` 与 `lua_preview.png`。打包用 `--pack-quality detail` 保留细线，可选 `compact` 减小脚本体积 |
 
-> 这些数字来自一台机器、一批素材。**换机器换素材就该重新量**——见下一节。
-
-### 5.3 你这台机器太慢时的杠杆顺序（按性价比）
-
-**先量，再调**（5.4）。真要调，按这个顺序动，越上面越划算：
-
-| 顺序 | 动作 | 代价 |
-|---|---|---|
-| 1 | `advanced set edge-aware on` | 省时间**又**提质（透明图实测快 3.5 倍且不越界）。没开就先开 |
-| 2 | 降图元总数 `fit shapes` | 直接省拟合时间和运行时开销，代价是细节。**先想清楚这图要用来干什么** |
-| 3 | `advanced set candidates 32`（默认 64） | 每个图元少一半候选，快一倍左右，精度略降 |
-| 4 | 降 `advanced set max-dim` | 拟合耗时随面积涨，降一半边长约省 3/4 时间；细小特征会丢 |
-| 5 | `region fit` 把预算投到最不满意的地方 | 同样的图元数更划算（+300 定向 = 该区 −51%，+400 均匀只有 −11%）。坐标直接用 `fit recommend` 的 `region_candidates`，别手估 |
-| 6 | `advanced set speed`（引擎内部速度档） | 我们没系统标定过，属于"试出来就记下来"的旋钮 |
-
-别做的事：**别靠反复重试"再跑一遍会不会快些"**——同一配置重复跑耗时能差 40%，
-那是机器负载波动，不是配置问题。
+`metrics.json` 中的 `perceptual` 评估完整椭圆重绘，`lua_perceptual` 评估 Lua 参数重绘。两个分数都不能取代查看实际目标尺寸的成图。
 
 ### 5.4 在**你的**机器上量一次（benchmark）
 
@@ -328,21 +321,17 @@ fit start --until full --timeout 120 --json      # 看 data.elapsed_ms 与 data.
 
 ## 六、已知坑（这些都会"静默出错"）
 
-1. **纯黑内容看不见**：透明底模式下画布底是黑的、误差只比 RGB，纯黑内容与底色无差 →
-   改善 0%、一个图元都拟不出来。内容别是纯黑（加描边/反相），或开 `alternate-bg`。
-2. **空白图**（全透明/纯背景色）：会立刻返回 `stopped_reason: nothing_to_fit` 与
-   `diagnosis.kind: zero_initial_error`。这不是参数问题，**别去调参数**。
-3. **稀疏又细的透明图很慢**（已知未修）：305×143、89.6% 透明的一张图，200 图元
-   标准模式 3.4 秒跑满，透明底模式 60 秒只到 145 个。缓解：提高 `max-dim`、
-   图元数给足别用超时截断、用 `region fit` 把预算集中到有内容的地方。
+1. **深色线条**在细节模式下使用双底拟合。若使用旧版核心或经典搜索并漏掉黑线，尝试 `advanced set alternate-bg on`。
+2. **全透明图片**可能直接返回 `nothing_to_fit`。请先检查实际透明度与裁边阈值。
+3. **透明占比高**时全图平均偏差容易被大片空白稀释。放大可见部件，在黑白底分别检查。
 4. **图元只增不减**：`fit shapes` 只能调大；要减少只能 `fit clear` 重跑或 `region optimize`。
 5. **`session new` / `session reset` 会连同旧图元一起清掉**（这是对的：图元属于上一张图）。
 6. **导出坐标是源图像素**（不是拟合分辨率）：同一份数据换画布只需改 Lua 里 `CFG` 的那几个换算常量，
    不要再乘缩放系数。原图长边超过 `max-dim` 时，拟合分辨率与源图才差一个比例（如 919×1080 → 851×1000），
    而导出时已经换算回源图了。
 7. **导出顺序就是绘制顺序**：别重排，否则前后覆盖关系反了。
-8. **同一配置重复跑有 1~2% 波动**（耗时波动更大，能到 40%）。比较两组参数时至少跑两次，
-   差异在 2% 以内当没有差别。
+8. 用 `advanced set seed 20261020` 固定种子进行复测，同时记录版本、细节搜索、拟合分辨率、预算和导出模式。耗时会受机器负载影响。
+
 
 ---
 
@@ -469,8 +458,8 @@ fit recommend --json            # 看它把这张图归成哪一类，以及它�
 |---|---|
 | 没有透明通道（`has_alpha: false`） | "这张图是不透明的（比如截图/照片），工具会把整张矩形都当成画面，人物外面的底色也会被当成内容去做；要是你只想要人物，最好先抠图。" |
 | 大图（长边 > 1500px）且 `fit recommend` 建议不缩放 | "这张图分辨率很高，按原分辨率拟合会慢很多（可能要几十分钟）。我可以先按 500 拟合，快得多；要细节再单独放大某一块。" |
-| 内容大部分是**深色**且透明底 | 先 `advanced set alternate-bg on`，否则深色内容会被"看不见"（改善 0%、一个图元都拟不出来）。 |
-| 全透明/纯背景色/纯黑 | 直接告诉他这张图没有可拟合的内容，**别去调参数**（`diagnosis.kind` 会写 `zero_initial_error`）。 |
+| 深色透明图 | 用 `fit mode transparent` 和 `advanced set strategy detail`，分别查看黑底与白底。 |
+| 全透明图 | 检查 Alpha 与裁边阈值。实心黑色图标可以在双底模式下拟合。 |
 
 ### 2）长命令千万别"一条命令等到天亮"
 

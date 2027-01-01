@@ -9,7 +9,7 @@ namespace GE_IMG_Tool.Cli;
 /// <remarks>
 /// 区域坐标一律是<b>源图像素</b>——agent 从 <c>image view --grid</c> 的网格图上读到什么坐标，
 /// 就用什么坐标登记。理由见 <see cref="RegionInfo"/>。
-/// 区域的操作（fit / optimize / report）在 T0-4，这里只做登记。
+/// 支持追加、精简、定额精修和分区报告。
 /// </remarks>
 internal static class RegionCommands
 {
@@ -352,15 +352,14 @@ internal static class RegionCommands
         if (c.Session.Fitting.ShapeCount <= 0)
             throw CliFailureException.NotAvailable("当前没有图元，无从优化", "先 fit start 拟合出图元");
 
-        c.Warn("回收是按比例均匀删的，会连带删掉区域里的特征；"
-               + "回收后必须 inspect --compare 看整图确认没有退化（方案 §9.7 与 §9.8）");
+        c.Warn("优先精简可见贡献较低的图元。请用 inspect --compare 检查该区域和整图的变化。");
 
         double ratio = 0.3;
         if (c.Invocation.Opt("ratio") is string ratioRaw)
         {
             if (!double.TryParse(ratioRaw, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out ratio)
-                || ratio <= 0 || ratio > 1)
+                || !double.IsFinite(ratio) || ratio <= 0 || ratio > 1)
                 throw CliFailureException.Usage($"--ratio 需要 0 到 1 之间的小数，收到: {ratioRaw}");
         }
 
@@ -389,7 +388,7 @@ internal static class RegionCommands
             ["rmse"] = Math.Round(outcome.Rmse, 4),
             ["region_pixel_diff_before"] = diffBefore,
             ["region_pixel_diff_after"] = diffAfter,
-            ["note"] = "只删不补：该区域会变粗，但腾出的图元可以用 region fit 投到更要紧的地方。"
+            ["note"] = "只移除选区内的低贡献图元，可用 region fit 将预算分配到重点位置。"
                        + "region_pixel_diff_* 是本区域自身的代价，看图确认这个代价可接受",
         };
 
@@ -519,6 +518,87 @@ internal static class RegionCommands
         }
 
         return warnings;
+    }
+
+    /// <summary>Move low-impact slots from the rest of the stack to a named region.</summary>
+    public static object Refocus(CliContext c)
+    {
+        string name = c.RequireArg(0, "区域名");
+        c.EnsureNoExtraArgs(1);
+        var region = Find(c, name)
+            ?? throw CliFailureException.Usage($"未登记区域 {name}", "用 region list 查看区域");
+        RequireGlobalFitDone(c, $"region refocus {region.Name}");
+        if (c.Session.FitSettings.Extra.GetValueOrDefault("strategy") == "classic")
+            throw CliFailureException.NotAvailable("定额精修需要细节搜索。");
+        if (c.Invocation.Opt("shapes") != null)
+            throw CliFailureException.Usage("定额精修保持总数。要追加图元请使用 region fit。");
+        if (!double.TryParse(c.Invocation.Opt("ratio") ?? "0.05", NumberStyles.Float,
+            CultureInfo.InvariantCulture, out var ratio) || !double.IsFinite(ratio) || ratio <= 0 || ratio > .25)
+            throw CliFailureException.Usage("--ratio 应大于 0 且不超过 0.25。建议先试 0.05。");
+        bool previewOnly = c.Invocation.Options.ContainsKey("dry-run");
+        string? path = c.Invocation.Opt("out");
+        if (path != null)
+        {
+            if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                throw CliFailureException.Usage("--out 需要一个用于保存拟合预览的 PNG 文件路径。");
+            path = System.IO.Path.GetFullPath(path);
+            if (System.IO.File.Exists(path))
+                throw CliFailureException.Usage("预览文件已存在，请指定新文件名。");
+        }
+        var fitting = new FittingSession(c);
+        fitting.Prepare(warnOnResume: false);
+        var engine = c.Engine;
+        var target = engine.TargetImage ?? throw CliFailureException.NotAvailable("缺少拟合图像。");
+        var box = FitRectOf(c, region, MappingOf(c));
+        int timeout = ParseTimeout(c);
+        using var cancel = new CancellationTokenSource();
+        if (timeout != 0) cancel.CancelAfter(TimeSpan.FromSeconds(Math.Min(timeout, 4294967)));
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        RegionProposal? proposal;
+        try { proposal = engine.ProposeRegionAsync(box, ratio, cancel.Token).GetAwaiter().GetResult(); }
+        catch (OperationCanceledException)
+        {
+            throw new CliFailureException(ExitCode.Failed, "定额精修超时，保留原有图元。");
+        }
+        timer.Stop();
+        if (proposal == null)
+            throw CliFailureException.NotAvailable("没有足够的可调配图元或选区没有可拟合的内容。",
+                "请检查透明边界、选择更大区域或调低 --ratio。");
+
+        using var before = FittingEngine.RenderExportPreview(target.Size, engine.AppliedShapes);
+        using var after = FittingEngine.RenderExportPreview(target.Size, proposal.CopyShapes());
+        double localBefore = Lpgs.PerceptualQuality.Compare(target, before, box).Score;
+        double localAfter = Lpgs.PerceptualQuality.Compare(target, after, box).Score;
+        double fullBefore = Lpgs.PerceptualQuality.Compare(target, before).Score;
+        double fullAfter = Lpgs.PerceptualQuality.Compare(target, after).Score;
+        if (path != null)
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            using var stream = new System.IO.FileStream(path, System.IO.FileMode.CreateNew, System.IO.FileAccess.Write);
+            after.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        if (!previewOnly)
+        {
+            if (!engine.TryApplyRegionProposal(proposal))
+                throw CliFailureException.NotAvailable("已有图元发生变化，请重新检查。");
+            fitting.Persist(new FitOutcome
+            {
+                ShapeCount = engine.ShapeCount, TargetShapes = engine.Settings.MaxShapes,
+                ImprovePercent = engine.Improvement, Rmse = engine.Rmse, ElapsedMs = timer.ElapsedMilliseconds,
+                Phase = c.Session.Fitting.Phase ?? "done", InitialFitCompleted = c.Session.Fitting.InitialFitCompleted
+            });
+            ReviewCommands.InvalidateAll(c, $"region refocus {name}");
+        }
+        if (localAfter <= localBefore) c.Warn("选区感知分未提升，请观察实际预览。");
+        if (fullAfter < fullBefore) c.Warn("整图感知分有所下降，请同时检查选区以外的细节。");
+        return new
+        {
+            region = name, applied = !previewOnly, ratio, transferred = proposal.Reassigned,
+            shape_count = proposal.Count, roi_source = RectDict(SourceRectOf(region)), roi_fit_resolution = RectDict(box),
+            full_score_before = fullBefore, full_score_after = fullAfter,
+            region_score_before = localBefore, region_score_after = localAfter,
+            elapsed_ms = timer.ElapsedMilliseconds, preview = path,
+        };
     }
 
     private static int ParseTimeout(CliContext c)
