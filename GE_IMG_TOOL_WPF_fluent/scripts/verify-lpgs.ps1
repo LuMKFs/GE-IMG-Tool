@@ -9,8 +9,11 @@ $ErrorActionPreference = 'Stop'
 $programPath = (Resolve-Path -LiteralPath $Exe).Path
 $work = Join-Path ([IO.Path]::GetFullPath($Output)) ([guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Force -Path $work)
-$source = Join-Path (Split-Path -Parent $programPath) 'res/GEIMG LOGO.png'
-if (!(Test-Path -LiteralPath $source)) { throw "Missing GE logo fixture: $source" }
+$appDir = Split-Path -Parent $programPath
+# dotnet publish retains res/, while existing release archives store the logo beside the executable.
+$source = Join-Path $appDir 'res/GEIMG LOGO.png'
+if (!(Test-Path -LiteralPath $source -PathType Leaf)) { $source = Join-Path $appDir 'GEIMG LOGO.png' }
+if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing GE logo fixture under $appDir" }
 $previousPlugin, $previousCore = $env:GEIMG_LPGS_PLUGIN, $env:GEIMG_LPGS_CORE
 $previousSeed = $env:GEIMG_LPGS_SEED
 function Invoke-PreviewCheck {

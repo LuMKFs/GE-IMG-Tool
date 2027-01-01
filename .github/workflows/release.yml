@@ -33,10 +33,6 @@ jobs:
       - name: 发布单文件（自包含 win-x64）
         run: dotnet publish GE_IMG_TOOL_WPF_fluent/GE_IMG_Tool.WPF.csproj -c Release -o out -p:DebugType=None -p:DebugSymbols=false
 
-      - name: 验证内置核心、定额精修与 Lua 导出
-        shell: pwsh
-        run: ./GE_IMG_TOOL_WPF_fluent/scripts/verify-lpgs.ps1 -Exe ./out/GE_IMG_Tool.exe -Output "$env:RUNNER_TEMP/verify-lpgs"
-
       # 这个 zip 就是"社区版"：离线全功能，不含补丁
       - name: 打包
         shell: pwsh
@@ -50,10 +46,16 @@ jobs:
           Copy-Item -LiteralPath LICENSE -Destination out
           $payload = Get-ChildItem out\* -Exclude *.pdb
           Compress-Archive -Path $payload -DestinationPath $name -Force
-          "$name" | Out-File -Encoding utf8 asset-name.txt
           Get-FileHash $name -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash)  $name" } |
             Out-File -Encoding utf8 SHA256SUMS.txt
+
+      - name: 解压并验证内置核心、定额精修与 Lua 导出
+        shell: pwsh
+        run: |
+          $unpacked = Join-Path $env:RUNNER_TEMP 'ge-release-test'
+          Expand-Archive -LiteralPath "GE-IMG-Tool-community-$env:GITHUB_REF_NAME-win-x64.zip" -DestinationPath $unpacked
+          ./GE_IMG_TOOL_WPF_fluent/scripts/verify-lpgs.ps1 -Exe "$unpacked/GE_IMG_Tool.exe" -Output "$env:RUNNER_TEMP/verify-lpgs"
 
       - name: 创建 Release
         uses: softprops/action-gh-release@v2
